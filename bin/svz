@@ -23,7 +23,7 @@ usage() {
     cat <<'EOF'
 svz               list the installed games
 svz [-w] GAME     start one: 1, 2, extra, rebalanced (-w: in a window, without gamescope)
-svz SUB ARGS      run svz-SUB when that command is on PATH (svz sync, svz coins)
+svz SUB ARGS      run svz-SUB when that command is on PATH (svz sync, svz coins, svz iap)
 svz -h
 
 Each game is a folder in ~/games/samurai-vs-zombies (or SVZ_ROOT): svz1, svz2, extra, rebalanced.

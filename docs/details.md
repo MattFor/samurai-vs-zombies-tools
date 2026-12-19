@@ -24,7 +24,7 @@ Set `SVZ_ROOT` to use a different game folder. The Extra Edition is closed sourc
 - `svz GAME` starts the game fullscreen through gamescope, at the size of the primary monitor. Without gamescope, Wine treats several monitors as one screen and the game covers them all.
 - `svz -w GAME` starts the game in a window, without gamescope.
 - Games 1 and 2 open a small start dialog first. Press `Play!`.
-- `svz NAME ARGS` runs the command `svz-NAME` when it is on `PATH`. `svz sync` and `svz coins` work this way.
+- `svz NAME ARGS` runs the command `svz-NAME` when it is on `PATH`. `svz sync`, `svz coins` and `svz iap` work this way.
 
 ## Saves
 
@@ -123,3 +123,30 @@ The editor refuses a file whose own check fails, and it keeps the device rows of
 - The arm64 Android build of game 2 loaded a save with 1000 more Glu coins and wrote that amount back.
 - A change went to a save on a phone and to a save on another computer, and back. The files on the phone kept their owner and mode.
 - Not tested: the Android build of Rebalanced with an edited save. It has the same format as on a computer.
+
+## Free store
+
+```sh
+svz iap                 # show which installed games have the free store
+svz iap GAME            # switch it on: 1, 2 or rebalanced
+svz iap GAME --undo     # put the original game files back
+```
+
+With the free store on, every pack in the game's store completes at once, without payment, and lands in the save. That covers Glu coins, coins, and in game 2 the hero and ally bundles. The change takes effect at the next start of the game.
+
+The command changes a fixed set of bytes in one build of each game, on this computer only. It checks the SHA-256 of every file before it writes one, and it leaves a file with another checksum alone. `--undo` writes the original bytes back, so no copy of the old files is kept. It needs Python 3.
+
+| Game         | What changes                                                                                                                              |
+|--------------|-------------------------------------------------------------------------------------------------------------------------------------------|
+| `1`          | The bank lists its packs again, and a purchase takes the game's own instant branch.                                                       |
+| `rebalanced` | The same, and the five "not enough currency" notes of this mod open the bank again.                                                       |
+| `2`          | A purchase grants the pack and saves. The bank button, its packs in the "need more" window, and that window's title at the top come back. |
+
+The Extra Edition is refused: it has online play. The phone builds are native code that this command does not change. To get a purchase there, buy it on a computer and copy the save with `svz sync GAME to phone`.
+
+### What is tested
+
+- Game 1: the bank opened from the booster packs, listed coins and Glu coins, and two purchases in a row went into the save.
+- Rebalanced: the bank opened from the booster packs and from a shop item, and the item came back after the purchase. The revive, pachinko and legion cooldown notes use the same change but were not opened.
+- Game 2: two Glu coin packs, a coin pack from the "need more" window and the Daimyo bundle went into the save, and the Daimyo hero arrived at level 5.
+- `--undo` gave back files with the original checksums.

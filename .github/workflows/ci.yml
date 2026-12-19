@@ -42,6 +42,7 @@ jobs:
         run: |
           mkdir .pycheck
           cp bin/svz-coins .pycheck/svz_coins.py
+          cp bin/svz-iap .pycheck/svz_iap.py
           basedpyright --warnings .pycheck
 
       - name: Prettier
@@ -54,6 +55,7 @@ jobs:
           bin/svz-sync -h >/dev/null
           tests/svz-sync
           bin/svz-coins -h >/dev/null
+          bin/svz-iap -h >/dev/null
           python -m unittest discover -s tests -v
           tmp=$(mktemp -d)
           HOME="$tmp" ./install >/dev/null

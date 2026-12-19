@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""svz-iap: make the in-game store of the PC builds hand out every purchase for free (svz iap).
+
+svz iap                  show which installed games have the free store
+svz iap GAME             switch it on for GAME: 1, 2, rebalanced
+svz iap GAME --undo      put the original game files back
+
+The store's packs then complete at once and land in the save: Glu coins, coins, and in game 2 the hero and
+ally bundles. Game 1 and Rebalanced open the bank where they said "not enough"; game 2 gets back its bank
+button and the packs in its "need more" window. Each change is a fixed set of bytes in a known build: a file
+with another checksum is left alone. The change takes effect at the next start of the game.
+"""
+
+import argparse
+import hashlib
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+DIR = {"1": "svz1", "2": "svz2", "extra": "extra", "rebalanced": "rebalanced"}
+REFUSED = {"extra": "the Extra Edition has online play: not supported"}
+# per game: (file under the *_Data folder, sha256 before, sha256 after, ((offset, old hex, new hex), ...)), ...
+# 1, rebalanced: StartPurchase takes the game's own instant-purchase branch; InitOnlineStore builds the bank list
+# (game 1: a new body in the unused tail of .sdata). Rebalanced: its five "not enough" notes open the bank again.
+# 2: GluIap.BuyProduct grants the pack, saves, and reports success; resources.assets turns the bank button,
+# its collider and the pack cards back on and puts the "need more" title back at the top.
+PATCHES = {
+	"1": (
+		(
+			"Managed/Assembly-CSharp.dll",
+			"a7c567cbcd047ad6f6e62d52871ea3968873ea6cc1b07ebdc23b1b8f42d494c1",
+			"cb87c000f2ec51452f6605039544299c76b6165848158c6c57503f0e28b8e527",
+			(
+				(0x2C7A6, "7e37040004", "1700000000"),
+				(
+					0x93210,
+					"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+					"03300700440000000000000002027b5e050004027b5f050004168dbc0000020273fb0400067d5d05000402027b5d050004027b5e050004027b5f050004161873cd0a00067d5c0500040228c90700062a",
+				),
+				(0x1A8, "10000000", "60000000"),
+				(0x58F98, "f3e10200", "10600900"),
+			),
+		),
+	),
+	"2": (
+		(
+			"Managed/Assembly-CSharp.dll",
+			"eec6aee6f0a444bc97c5ae7fbb909f70ae28d6ffb55a664b6bcaf1bf8d7ec37c",
+			"cb793016f190ab2ecda3b23c090c1df07f26cf4f6a8c58ab88d5f835f2ae05cb",
+			(
+				(0x4B356, "0200", "0500"),
+				(
+					0x4B360,
+					"0228950c0006173b510000001728080100061680a50a00040203288e0c0006020428900c000602283307000a7da80a0004288300000a39100000000222000040407da90a0004380b0000000222000070427da90a000402177da70a00042a",
+					"00000203288e0c0006020428900c00061680a50a0004020228870c000673c123000625037d151b0004fe06c223000673c102000a6fc202000a252c1f28a10c000626282900000a6f3b1c000602177da60a000402187da70a00042a26262a",
+				),
+			),
+		),
+		(
+			"resources.assets",
+			"cb7a3aed769719ade2bfde53116799cd12e62892887b4bd85dcd8fcffdd0fe4d",
+			"042355d0683cbaba78872897595f7a3508459566e2f3d8814c8ab50d44a249c4",
+			(
+				(0x1D96A6A, "00", "01"),
+				(0x1D7C42A, "00", "01"),
+				(0x1D705BA, "00", "01"),
+				(0x1F00741, "00", "01"),
+				(0x1E34CEA, "96", "00"),
+				(0x1E34CEB, "c3", "00"),
+			),
+		),
+	),
+	"rebalanced": (
+		(
+			"Managed/Assembly-CSharp.dll",
+			"ba617870286fe45e935570f6ec6b8e647d90c3ad5b8432a8c1c51ac01d764580",
+			"c3d268860100f70dbc8f39583306a12b77a7095b4b46d98bb824ca36030fd5ed",
+			(
+				(0x4DD77, "7ea2050004", "1700000000"),
+				(0x4DC32, "0200", "0700"),
+				(
+					0x4DC3C,
+					"027b5407000472dd3f01706f210d000675550100020a06390e00000006166fee0d000606147d15090004027b54070004726f3f01706f210d000675730100020b07390700000007166fee0d0006027b5407000472813f01706f210d0006755a0100020c0839120000000872814001706ff40c000608176fee0d00062a",
+					"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002027b50070004027b51070004168dcc00000202730f0600067d4f07000402027b4f070004027b50070004027b51070004161873780d00067d4e07000402283b0a00062a",
+				),
+				(0x1455E, "0300", "0500"),
+				(
+					0x14568,
+					"1473740c00060a06220000fa436f780c0006022200c0f94306733b0400067dd20100042a",
+					"000000022200c0f943732c0a000625220000fa436f320a0006733b0400067dd20100042a",
+				),
+				(0x37AC6, "0200", "0300"),
+				(
+					0x37AD0,
+					"027b7f0c000473740c00060a06027b800c00046f780c0006062a",
+					"0000000000000000732c0a000625027b800c00046f320a00062a",
+				),
+				(0x41012, "0200", "0300"),
+				(
+					0x4101C,
+					"027bb20c00047be705000473740c00060a06027bb10c00046f780c0006062a",
+					"00000000000000000000000000732c0a000625027bb10c00046f320a00062a",
+				),
+				(0x4F426, "0200", "0300"),
+				(
+					0x4F430,
+					"027bd60c00047b7f07000473740c00060a062200007a446f780c0006062a",
+					"00000000000000000000000000732c0a0006252200007a446f320a00062a",
+				),
+				(0x5FDFE, "0200", "0300"),
+				(
+					0x5FE08,
+					"027b120d00047bca08000473740c00060a06027b110d00046f780c0006062a",
+					"00000000000000000000000000732c0a000625027b110d00046f320a00062a",
+				),
+			),
+		),
+	),
+}
+
+
+class Refused(Exception):
+	pass
+
+
+def root():
+	"""SVZ_ROOT as svz reads it: the environment, then the config file (never run as code)."""
+	if os.environ.get("SVZ_ROOT"):
+		return Path(os.environ["SVZ_ROOT"])
+	conf = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "svz" / "config"
+	if conf.is_file():
+		for line in conf.read_text().splitlines():
+			k, _, v = line.partition("=")
+			if k == "SVZ_ROOT":
+				return Path(os.path.expanduser(v))
+	return Path.home() / "games" / "samurai-vs-zombies"
+
+
+def find(game, rel):
+	hits = sorted((root() / DIR[game]).glob(f"**/*_Data/{rel}"))
+	if len(hits) != 1:
+		raise Refused(f"{len(hits)} copies of *_Data/{rel} in {root() / DIR[game]}")
+	return hits[0]
+
+
+def state(data, orig, new):
+	return {orig: "original", new: "free store"}.get(hashlib.sha256(data).hexdigest(), "unknown build")
+
+
+def change(data, edits, undo):
+	out = bytearray(data)
+	for off, a, b in edits:
+		old, new = (bytes.fromhex(b), bytes.fromhex(a)) if undo else (bytes.fromhex(a), bytes.fromhex(b))
+		assert out[off : off + len(old)] == old, hex(off)
+		out[off : off + len(old)] = new
+	return bytes(out)
+
+
+def write(path, data):
+	"""Through a temporary file and a rename: a cut-short write leaves the old file whole."""
+	fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+	try:
+		with os.fdopen(fd, "wb") as f:
+			f.write(data)
+			f.flush()
+			os.fsync(f.fileno())
+		shutil.copymode(path, tmp)
+		os.replace(tmp, path)
+	except BaseException:
+		Path(tmp).unlink(missing_ok=True)
+		raise
+
+
+def switch(game, undo):
+	"""Check every file of the game before one is written."""
+	want = "original" if undo else "free store"
+	todo = []
+	for rel, orig, new, edits in PATCHES[game]:
+		path = find(game, rel)
+		data = path.read_bytes()
+		have = state(data, orig, new)
+		if have == "unknown build":
+			raise Refused(f"{path}: not the build this patch knows (sha256 {hashlib.sha256(data).hexdigest()})")
+		if have != want:
+			out = change(data, edits, undo)
+			if state(out, orig, new) != want:
+				raise Refused(f"{path}: the result does not match its checksum")
+			todo.append((path, out))
+	for path, out in todo:
+		write(path, out)
+	print(f"{game}: {want}" + ("" if todo else " (already)"))
+
+
+def show():
+	for game in PATCHES:
+		try:
+			states = {state(find(game, rel).read_bytes(), orig, new) for rel, orig, new, _ in PATCHES[game]}
+		except Refused:
+			continue  # not installed
+		print(f"{game:<11} {states.pop() if len(states) == 1 else 'mixed: run svz iap ' + game}")
+
+
+def main(argv=None):
+	p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+	p.add_argument("game", nargs="?", metavar="GAME")
+	p.add_argument("--undo", action="store_true", help="put the original files back")
+	a = p.parse_args(argv)
+	if a.game is None:
+		return show()
+	if a.game in REFUSED:
+		sys.exit(f"svz-iap: {REFUSED[a.game]}")
+	if a.game not in PATCHES:
+		p.error(f"no game \"{a.game}\" ({', '.join(PATCHES)})")
+	try:
+		switch(a.game, a.undo)
+	except (OSError, Refused) as e:
+		sys.exit(f"svz-iap: {e}; nothing changed")
+
+
+if __name__ == "__main__":
+	main()

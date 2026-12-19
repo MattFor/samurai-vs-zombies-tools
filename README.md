@@ -14,6 +14,7 @@ Launcher and save sync for the community builds of Samurai vs Zombies Defense 1 
 - Take your progress to another computer or an Android phone. `svz sync` copies a save over ssh or adb.
 - `svz sync` keeps each save that it replaces, and it refuses while the game runs on that computer.
 - Add Glu coins, the premium currency, to a save on any of them. `svz coins` edits the save and keeps the old one.
+- Make every purchase in the store of the PC builds free. `svz iap` changes a few known bytes of each game, and `--undo` puts them back.
 - The repository holds no game files. The guide links to the community builds to download.
 
 ## Requirements
@@ -21,7 +22,7 @@ Launcher and save sync for the community builds of Samurai vs Zombies Defense 1 
 - Linux with `bash` and the GNU tools
 - `wine`, and for fullscreen `gamescope` and `xrandr`
 - Save sync: `ssh` for another computer, `adb` for a phone
-- `svz coins`: Python 3 and `openssl`
+- `svz coins`: Python 3 and `openssl`; `svz iap`: Python 3
 - The game builds, from the projects that [docs/details.md](docs/details.md) links to
 
 ## Install
@@ -32,7 +33,7 @@ cd samurai-vs-zombies-tools
 ./install
 ```
 
-`./install` links `svz`, `svz-sync` and `svz-coins` into `~/.local/bin` and writes menu entries for games 1 and 2. Keep the clone: the links point into it. Then put the games in place as the guide says.
+`./install` links `svz`, `svz-sync`, `svz-coins` and `svz-iap` into `~/.local/bin` and writes menu entries for games 1 and 2. Keep the clone: the links point into it. Then put the games in place as the guide says.
 
 ## Usage
 
@@ -45,9 +46,10 @@ svz sync 2 from phone    # replace the save on this computer with the save on th
 svz sync 2 to laptop     # replace the save on the computer that ssh knows as "laptop"
 svz coins 2              # add 1000 Glu coins to the save of game 2 on this computer
 svz coins 2 5000 phone   # add 5000 to the save of game 2 on the phone
+svz iap 2                # make every purchase in the store of game 2 free
 ```
 
-[docs/details.md](docs/details.md) has the game folders, the save locations, the sync settings, the save formats and what is tested.
+[docs/details.md](docs/details.md) has the game folders, the save locations, the sync settings, the save formats, the free store and what is tested.
 
 ## Removal
 
