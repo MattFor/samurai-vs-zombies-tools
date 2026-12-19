@@ -146,6 +146,11 @@ class SvzCoins(unittest.TestCase):
 			self.assertIn(b"gems = 255", self.text("2", place / name))
 		r = subprocess.run([sys.executable, tool, "2", "--show", "phone"], check=False, capture_output=True, text=True)
 		self.assertIn("phone local: gems 255, coins 100", r.stdout)
+		# a save that cannot go back: no claim that it changed
+		fake.write_text(f'#!/bin/sh\ncase $1 in export) tar -C "{place}" -cf - . ;; import) exit 3 ;; esac\n')
+		r = subprocess.run([sys.executable, tool, "2", "phone"], check=False, capture_output=True, text=True)
+		self.assertEqual((r.returncode, r.stdout), (3, ""))
+		self.assertIn(b"gems = 255", self.text("2", place / "local"))
 
 	def test_keeps_inode_and_mode(self):
 		path = self.save("save.data", make("1", TEXT))

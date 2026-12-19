@@ -120,4 +120,6 @@ The editor refuses a file whose own check fails, and it keeps the device rows of
 
 - The Windows builds of games 1, 2 and Rebalanced showed the new amount and kept it in the save they wrote after a wave.
 - The checksum of game 2 matches saves from the Windows build and from the arm64 Android build.
-- Not tested: an Android build that loads an edited save.
+- The arm64 Android build of game 2 loaded a save with 1000 more Glu coins and wrote that amount back.
+- A change went to a save on a phone and to a save on another computer, and back. The files on the phone kept their owner and mode.
+- Not tested: the Android build of Rebalanced with an edited save. It has the same format as on a computer.

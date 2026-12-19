@@ -44,7 +44,7 @@ svz sync                 # list every save: game, place, time, size
 svz sync 2 from phone    # replace the save on this computer with the save on the phone
 svz sync 2 to laptop     # replace the save on the computer that ssh knows as "laptop"
 svz coins 2              # add 1000 Glu coins to the save of game 2 on this computer
-svz coins 1 5000 phone   # add 5000 to the save of game 1 on the phone
+svz coins 2 5000 phone   # add 5000 to the save of game 2 on the phone
 ```
 
 [docs/details.md](docs/details.md) has the game folders, the save locations, the sync settings, the save formats and what is tested.

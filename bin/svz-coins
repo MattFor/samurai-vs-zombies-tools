@@ -12,6 +12,7 @@ svz-coins --game GAME [--show] [--add N] FILE...   the same on save files: give 
 """
 
 import argparse
+import contextlib
 import gzip
 import hashlib
 import io
@@ -204,15 +205,17 @@ def at_place(game, place, add, currency, show):
 		files = sorted(Path(tmp).iterdir(), key=lambda p: (p.name != MAIN[game], p.name))
 		if not files or files[0].name != MAIN[game]:
 			sys.exit(f"svz-coins: no save of {game} at {place}")
-		change(game, files, add, currency, show, label=lambda p: f"{place} {p.name}")
 		if show:
-			return
-		sys.stdout.flush()
+			return change(game, files, add, currency, show, label=lambda p: f"{place} {p.name}")
+		done = io.StringIO()  # say what changed only after the save is back in its place
+		with contextlib.redirect_stdout(done):
+			change(game, files, add, currency, show, label=lambda p: f"{place} {p.name}")
 		packed = io.BytesIO()
 		with tarfile.open(fileobj=packed, mode="w") as tar:
 			for f in files:
 				tar.add(f, arcname=f.name)
-		sys.exit(subprocess.run([*sync, "import", game, place], input=packed.getvalue(), check=False).returncode)
+		code = subprocess.run([*sync, "import", game, place], input=packed.getvalue(), check=False).returncode
+		sys.exit(code or print(done.getvalue(), end=""))
 
 
 def main(argv=None):
