@@ -24,7 +24,7 @@ Set `SVZ_ROOT` to use a different game folder. The Extra Edition is closed sourc
 - `svz GAME` starts the game fullscreen through gamescope, at the size of the primary monitor. Without gamescope, Wine treats several monitors as one screen and the game covers them all.
 - `svz -w GAME` starts the game in a window, without gamescope.
 - Games 1 and 2 open a small start dialog first. Press `Play!`.
-- `svz NAME ARGS` runs the command `svz-NAME` when it is on `PATH`. `svz sync` works this way.
+- `svz NAME ARGS` runs the command `svz-NAME` when it is on `PATH`. `svz sync` and `svz coins` work this way.
 
 ## Saves
 
