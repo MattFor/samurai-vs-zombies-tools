@@ -246,6 +246,17 @@ case ${1:-} in
         "$1" "$2" here
         exit
         ;;
+    # run by svz-coins: the save of a game at a place as a tar, out or back in
+    export | import)
+        known "${2:-}"
+        place=${3:-here}
+        if [[ $place != here && $place != phone && " ${PEERS[*]} " != *" $place "* ]]; then
+            die "\"$place\" is not here, the phone or a computer in SVZ_PEERS (${PEERS[*]:-none set})"
+        fi
+        [[ $place != phone ]] || find_phone
+        if [[ $1 == export ]]; then pack "$2" "$place"; else unpack "$2" "$place"; fi
+        exit
+        ;;
 esac
 g=$1 dir=${2:-} place=${3:-}
 known "$g"

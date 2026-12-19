@@ -23,14 +23,26 @@ jobs:
 
       - name: Install tooling
         run: |
+          python -m pip install ruff==0.16.5 basedpyright==1.40.2
           curl -fsSL -o shfmt https://github.com/mvdan/sh/releases/download/v3.14.0/shfmt_v3.14.0_linux_amd64
           sudo install shfmt /usr/local/bin/
 
       - name: Shell
         run: |
           sh -n install
-          shellcheck install bin/* tests/*
-          shfmt -d -i 4 -ci -bn install bin/* tests/*
+          shellcheck install bin/svz bin/svz-sync tests/svz-sync
+          shfmt -d -i 4 -ci -bn install bin/svz bin/svz-sync tests/svz-sync
+
+      - name: Ruff
+        run: |
+          ruff check --output-format=github .
+          ruff format --check .
+
+      - name: Basedpyright
+        run: |
+          mkdir .pycheck
+          cp bin/svz-coins .pycheck/svz_coins.py
+          basedpyright --warnings .pycheck
 
       - name: Prettier
         run: npx --yes prettier@3.9.6 --check .
@@ -41,6 +53,8 @@ jobs:
           bin/svz -h >/dev/null
           bin/svz-sync -h >/dev/null
           tests/svz-sync
+          bin/svz-coins -h >/dev/null
+          python -m unittest discover -s tests -v
           tmp=$(mktemp -d)
           HOME="$tmp" ./install >/dev/null
           test -x "$tmp/.local/bin/svz"

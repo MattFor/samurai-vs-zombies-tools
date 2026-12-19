@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""svz-coins: add Glu coins to a Samurai vs Zombies save (svz coins).
+
+svz coins GAME [AMOUNT] [PLACE]   add AMOUNT (default 1000, may be negative) to GAME's save at PLACE
+svz coins GAME --show [PLACE]     print the currencies of that save
+
+GAME: 1, 2, rebalanced. PLACE: here (default), phone, or a computer in SVZ_PEERS, as in svz sync.
+The save travels through svz sync: it refuses while the game runs on a computer, stops the game on a phone,
+and keeps the replaced save in save-backups. --currency coins changes the ordinary coins instead.
+
+svz-coins --game GAME [--show] [--add N] FILE...   the same on save files: give the save and its spare copies together
+"""
+
+import argparse
+import gzip
+import hashlib
+import io
+import os
+import re
+import struct
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zlib
+from pathlib import Path
+
+CAP = 999_999_999  # the games clamp every currency to 0..CAP
+CURRENCIES = ("gems", "coins")
+# games 1, rebalanced, extra: AES-256-CBC of length + text + SHA-256; the key comes from a fixed password
+PASSWORDS = {"1": b"_Glu#Games$2012_", "rebalanced": b"_Glu#Games$2012_"}
+REFUSED = {"extra": "the Extra Edition signs its currencies and has online play: not supported"}
+MAIN = {"1": "save.data", "rebalanced": "save.data", "2": "local"}  # the file whose amount counts
+# game 2: 14-byte header, then (gzipped) device rows and the text
+CRC_SALT = bytes([250, 87, 240, 13])
+ROW_START = bytes.fromhex("0001000000ffffffff0100000000000000")  # .NET BinaryFormatter stream header
+ROW_END = b"\x0b"
+
+
+class Corrupt(Exception):
+	pass
+
+
+def aes(args, key, iv, data):
+	r = subprocess.run(
+		["openssl", "enc", *args, "-aes-256-cbc", "-K", key.hex(), "-iv", iv.hex()],
+		input=data,
+		capture_output=True,
+		check=False,
+	)
+	if r.returncode:
+		raise Corrupt("cannot decrypt: not a save of this game")
+	return r.stdout
+
+
+def aes_key(password, salt):
+	key = password + salt
+	for _ in range(1000):  # PBKDF1 with SHA-256, as .NET PasswordDeriveBytes
+		key = hashlib.sha256(key).digest()
+	return key
+
+
+def crypt_read(game, data):
+	if len(data) < 48:
+		raise Corrupt("too short")
+	plain = aes(["-d"], aes_key(PASSWORDS[game], data[16:32]), data[:16], data[32:])
+	if len(plain) < 40:
+		raise Corrupt("too short")
+	(size,) = struct.unpack_from("<q", plain)
+	text = plain[8 : 8 + size] if size >= 0 else b""
+	if 8 + size + 32 != len(plain) or hashlib.sha256(text).digest() != plain[8 + size :]:
+		raise Corrupt("the save's own hash does not match")
+	return text, lambda new: crypt_write(game, new)
+
+
+def crypt_write(game, text):
+	iv, salt = os.urandom(16), os.urandom(16)
+	plain = struct.pack("<q", len(text)) + text + hashlib.sha256(text).digest()
+	return iv + salt + aes(["-e"], aes_key(PASSWORDS[game], salt), iv, plain)
+
+
+def unity_crc(data):
+	"""CRC-32 xor the first Random.Range(0, int.MaxValue) of a Unity generator seeded with it."""
+	m = 0xFFFFFFFF
+	crc = x = zlib.crc32(data)
+	y = (x * 1812433253 + 1) & m
+	z = (y * 1812433253 + 1) & m
+	w = (z * 1812433253 + 1) & m
+	t = (x ^ (x << 11)) & m
+	w = (w ^ (w >> 19) ^ t ^ (t >> 8)) & m
+	return crc ^ (w % 0x7FFFFFFF)
+
+
+def svz2_pack(header, body):
+	data = bytearray(header + body)
+	data[6:10] = CRC_SALT
+	data[6:10] = struct.pack(">I", unity_crc(bytes(data)))
+	return bytes(data)
+
+
+def svz2_read(_game, data):
+	header = data[:14]
+	if len(data) < 14 or header[:4] != b"SAVE" or header[4] != 14 or header[12:] != b"\r\n":
+		raise Corrupt("not a save of this game")
+	if svz2_pack(header, data[14:]) != data:
+		raise Corrupt("the save's own checksum does not match")
+	packed, rows = header[10] == 1, header[11] == 1
+	try:
+		raw = gzip.decompress(data[14:]) if packed else data[14:]
+	except (OSError, EOFError, zlib.error) as e:
+		raise Corrupt("cannot unpack") from e
+	start = 0
+	if rows:
+		if len(raw) < 4:
+			raise Corrupt("too short")
+		(count,) = struct.unpack_from("<i", raw)
+		if count < 0 or raw.count(ROW_START) != count:
+			raise Corrupt("unexpected device rows")
+		start = raw.rindex(ROW_END) + 1 if count else 4
+	prefix = raw[:start]
+
+	def write(new):
+		body = prefix + new
+		return svz2_pack(header, gzip.compress(body, mtime=0) if packed else body)
+
+	return raw[start:], write
+
+
+READERS = {"1": crypt_read, "rebalanced": crypt_read, "2": svz2_read}
+
+
+def read(game, data):
+	text, write = READERS[game](game, data)
+	if re.search(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]", text):
+		raise Corrupt("the save text is not plain text")
+	return text, write
+
+
+def get(text, key):
+	"""A top-level `key = number` line; absent reads as 0, as in the game."""
+	m = re.search(rb"(?im)^" + key.encode() + rb"[ \t]*=[ \t]*(-?\d+)[ \t]*\r?$", text)
+	return int(m[1]) if m else 0
+
+
+def put(text, key, value):
+	line = f"{key} = {value}".encode()
+	new, n = re.subn(rb"(?im)^" + key.encode() + rb"[ \t]*=[^\r\n]*", line, text, count=1)
+	if n:
+		return new
+	eol = b"\r\n" if b"\r\n" in text else b"\n"
+	section = re.search(rb"(?m)^\[", text)  # the game writes values before the first [section]
+	at = section.start() if section else len(text)
+	head = text[:at]
+	if head and not head.endswith(b"\n"):
+		head += eol
+	return head + line + eol + text[at:]
+
+
+def replace_content(path, data):
+	"""Overwrite in place: a new file would get another owner on Android."""
+	spare = path.with_name(path.name + ".svz-coins.tmp")
+	spare.write_bytes(data)  # a whole copy survives if the write below is cut short
+	with open(path, "r+b") as f:
+		f.write(data)
+		f.truncate()
+		f.flush()
+		os.fsync(f.fileno())
+	spare.unlink()
+
+
+def change(game, files, add, currency, show, label=str):
+	"""Show the currencies of files, or add to one of them in every file. All are checked before one is written."""
+	saves = []
+	for path in files:
+		try:
+			saves.append((path, *read(game, path.read_bytes())))
+		except (OSError, Corrupt) as e:
+			sys.exit(f"svz-coins: {label(path)}: {e}; nothing changed")
+	if show:
+		for path, text, _ in saves:
+			print(f"{label(path)}: " + ", ".join(f"{c} {get(text, c)}" for c in CURRENCIES))
+		return
+	amount = min(max(get(saves[0][1], currency) + add, 0), CAP)
+	out = []
+	for path, text, write in saves:
+		data = write(put(text, currency, amount))
+		if get(read(game, data)[0], currency) != amount:
+			sys.exit(f"svz-coins: {label(path)}: the new save does not read back; nothing changed")
+		out.append((path, data, get(text, currency)))
+	for path, data, old in out:
+		replace_content(path, data)
+		print(f"{label(path)}: {currency} {old} -> {amount}")
+
+
+def at_place(game, place, add, currency, show):
+	"""Fetch the save from place with svz-sync, change it, send it back."""
+	sync = [str(Path(__file__).resolve().with_name("svz-sync"))]
+	got = subprocess.run([*sync, "export", game, place], stdout=subprocess.PIPE, check=False)
+	if got.returncode:
+		sys.exit(got.returncode)
+	with tempfile.TemporaryDirectory() as tmp:
+		with tarfile.open(fileobj=io.BytesIO(got.stdout)) as tar:
+			tar.extractall(tmp, filter="data")
+		files = sorted(Path(tmp).iterdir(), key=lambda p: (p.name != MAIN[game], p.name))
+		if not files or files[0].name != MAIN[game]:
+			sys.exit(f"svz-coins: no save of {game} at {place}")
+		change(game, files, add, currency, show, label=lambda p: f"{place} {p.name}")
+		if show:
+			return
+		sys.stdout.flush()
+		packed = io.BytesIO()
+		with tarfile.open(fileobj=packed, mode="w") as tar:
+			for f in files:
+				tar.add(f, arcname=f.name)
+		sys.exit(subprocess.run([*sync, "import", game, place], input=packed.getvalue(), check=False).returncode)
+
+
+def main(argv=None):
+	p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+	p.add_argument("--game", choices=sorted([*READERS, *REFUSED]), help="work on FILEs of this game")
+	p.add_argument("--show", action="store_true", help="print the currencies, change nothing")
+	p.add_argument("--add", type=int, metavar="N", help="amount to add, may be negative (default 1000)")
+	p.add_argument("--currency", default=CURRENCIES[0], choices=CURRENCIES, help="default: gems, the Glu coins")
+	p.add_argument("args", nargs="*", metavar="GAME [AMOUNT] [PLACE] | FILE")
+	a = p.parse_intermixed_args(argv)
+
+	game, rest = (a.game, a.args) if a.game else (a.args[0] if a.args else "", a.args[1:])
+	if game in REFUSED:
+		sys.exit(f"svz-coins: {REFUSED[game]}")
+	if game not in READERS:
+		p.error(f"no game \"{game}\" ({', '.join(sorted(READERS))})")
+	if a.game:
+		if not rest:
+			p.error("give the save files")
+		return change(game, [Path(f) for f in rest], 1000 if a.add is None else a.add, a.currency, a.show)
+	add = a.add
+	if rest and re.fullmatch(r"-?\d+", rest[0]):
+		add, rest = int(rest[0]), rest[1:]
+	if len(rest) > 1:
+		p.error("too many arguments")
+	return at_place(game, rest[0] if rest else "here", 1000 if add is None else add, a.currency, a.show)
+
+
+if __name__ == "__main__":
+	main()

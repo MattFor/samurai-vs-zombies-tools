@@ -90,3 +90,34 @@ ADB=~/android-sdk/platform-tools/adb
 - The Windows build of game 2 loaded a save from the phone build.
 - Not tested: the phone build of game 2 with a save that the Windows build wrote.
 - Not tested: the mods with a save from the other platform.
+
+## Glu coins
+
+```sh
+svz coins GAME [AMOUNT] [PLACE]    # add AMOUNT (default 1000, may be negative) Glu coins
+svz coins GAME --show [PLACE]      # print the currencies of that save
+svz coins GAME --currency coins 500    # the ordinary coins instead
+```
+
+`GAME` is `1`, `2` or `rebalanced`. `PLACE` is `here` (the default), `phone`, or a computer named in `SVZ_PEERS`.
+
+The command fetches the save with `svz sync`, changes it and sends it back. So the same guards apply: it refuses while the game runs on a computer, it stops the game on a phone, and it keeps the replaced save in `save-backups`. The game's spare copies of the save get the same amount. It needs Python 3 and `openssl`.
+
+The Extra Edition is refused: that build signs its currencies and has online play.
+
+### The save formats
+
+Every save is a text tree of `key = value` lines. The Glu coins are `gems`, the ordinary coins are `coins`, and the games keep both between 0 and 999999999.
+
+| Game                 | Container                                                                               | Check                                                         |
+|----------------------|-----------------------------------------------------------------------------------------|---------------------------------------------------------------|
+| `1` and `rebalanced` | AES-256-CBC; the key comes from a password that is fixed in the game's source           | the length and SHA-256 of the text, stored inside             |
+| `2`                  | a 14-byte header, then gzip of one row for each device that used the save, and the text | a salted CRC-32 in the header, mixed with a Unity random draw |
+
+The editor refuses a file whose own check fails, and it keeps the device rows of game 2 byte for byte.
+
+### What is tested
+
+- The Windows builds of games 1, 2 and Rebalanced showed the new amount and kept it in the save they wrote after a wave.
+- The checksum of game 2 matches saves from the Windows build and from the arm64 Android build.
+- Not tested: an Android build that loads an edited save.
