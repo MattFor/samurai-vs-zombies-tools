@@ -1,0 +1,58 @@
+# Samurai vs Zombies Tools
+
+[![CI](https://github.com/MattFor/samurai-vs-zombies-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/MattFor/samurai-vs-zombies-tools/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+Launcher and save sync for the community builds of Samurai vs Zombies Defense 1 and 2 on Linux and Android.
+
+![Four windows: a level of Samurai vs Zombies Defense, of its Rebalanced and Extra mods, and of Samurai vs Zombies Defense 2](docs/images/samurai-vs-zombies-tools.png)
+
+## Features
+
+- Play Samurai vs Zombies Defense 1 and 2 and two mods of 1 on Linux. `svz` runs the community Windows builds under Wine.
+- The games share one Wine prefix that has no `Z:` drive and no links into your home folder.
+- Take your progress to another computer or an Android phone. `svz sync` copies a save over ssh or adb.
+- `svz sync` keeps each save that it replaces, and it refuses while the game runs on that computer.
+- The repository holds no game files. The guide links to the community builds to download.
+
+## Requirements
+
+- Linux with `bash` and the GNU tools
+- `wine`, and for fullscreen `gamescope` and `xrandr`
+- Save sync: `ssh` for another computer, `adb` for a phone
+- The game builds, from the projects that [docs/details.md](docs/details.md) links to
+
+## Install
+
+```sh
+git clone https://github.com/MattFor/samurai-vs-zombies-tools
+cd samurai-vs-zombies-tools
+./install
+```
+
+`./install` links `svz` and `svz-sync` into `~/.local/bin` and writes menu entries for games 1 and 2. Keep the clone: the links point into it. Then put the games in place as the guide says.
+
+## Usage
+
+```sh
+svz                      # list the installed games
+svz 2                    # start Samurai vs Zombies Defense 2, fullscreen through gamescope
+svz -w rebalanced        # start the Rebalanced mod in a window
+svz sync                 # list every save: game, place, time, size
+svz sync 2 from phone    # replace the save on this computer with the save on the phone
+svz sync 2 to laptop     # replace the save on the computer that ssh knows as "laptop"
+```
+
+[docs/details.md](docs/details.md) has the game folders, the save locations, the sync settings and what is tested.
+
+## Removal
+
+```sh
+./install --remove
+```
+
+This removes the links and the menu entries. The games and their saves stay.
+
+## License
+
+MIT, see [LICENSE](LICENSE). By [MattFor](https://github.com/MattFor).

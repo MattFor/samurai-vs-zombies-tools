@@ -1,0 +1,60 @@
+#!/bin/sh
+
+# Install the launchers for the current user.
+#
+#   ./install            link bin/* into ~/.local/bin and write menu entries for svz 1 and svz 2
+#   ./install --remove   remove those links and menu entries
+#
+# The menu entries name the icons svz1 and svz2. No icon is installed.
+
+set -eu
+
+SRC="$(cd "$(dirname "$0")" && pwd)"
+BIN="$HOME/.local/bin"
+APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+ENTRIES="svz-1 svz-2"
+
+entry() { # entry FILE NAME COMMAND ICON
+    printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\nIcon=%s\nTerminal=false\nCategories=Game;\n' \
+        "$2" "$3" "$4" >"$APPS/$1.desktop"
+}
+
+case "${1:-}" in
+    '') ;;
+    --remove)
+        for f in "$SRC"/bin/*; do
+            l="$BIN/${f##*/}"
+            if [ "$(readlink "$l" 2>/dev/null)" = "$f" ]; then rm -f "$l"; fi
+        done
+        for e in $ENTRIES; do rm -f "$APPS/$e.desktop"; done
+        exit 0
+        ;;
+    --help | -h)
+        sed -n '3,/^$/p' "$0" | sed 's/^# \{0,1\}//'
+        exit 0
+        ;;
+    *)
+        echo "install: unknown option $1 (try --help)" >&2
+        exit 2
+        ;;
+esac
+
+mkdir -p "$BIN" "$APPS"
+for f in "$SRC"/bin/*; do
+    [ -f "$f" ] || continue
+    l="$BIN/${f##*/}"
+    if [ -e "$l" ] && [ ! -L "$l" ]; then
+        echo "skipped: $l exists and is not a link"
+        continue
+    fi
+    ln -sfn "$f" "$l"
+    echo "linked: $l"
+done
+entry svz-1 'Samurai vs Zombies Defense' 'svz 1' svz1
+entry svz-2 'Samurai vs Zombies Defense 2' 'svz 2' svz2
+echo "menu entries: $APPS"
+
+case ":$PATH:" in
+    *":$BIN:"*) ;;
+    *) echo "NOTE: $BIN is not on PATH. Add it to your shell profile." ;;
+esac

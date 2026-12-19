@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# svz: Samurai vs Zombies Defense 1 and 2 (community Windows builds) and their mods, under Wine.
+set -euo pipefail
+
+# SVZ_ROOT: the environment first, then the config file, which is never run as code
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/svz/config
+if [[ -z ${SVZ_ROOT:-} && -r $conf ]]; then
+    while IFS='=' read -r k v || [[ -n $k ]]; do
+        if [[ $k == SVZ_ROOT ]]; then SVZ_ROOT=${v/#\~\//$HOME/}; fi
+    done <"$conf"
+fi
+ROOT=${SVZ_ROOT:-$HOME/games/samurai-vs-zombies}
+GAMES=(1 2 extra rebalanced)
+declare -A NAME=(
+    [1]='Samurai vs Zombies Defense'
+    [2]='Samurai vs Zombies Defense 2'
+    [extra]='Extra Edition (mod of 1)'
+    [rebalanced]='Rebalanced Edition (mod of 1)'
+)
+declare -A DIR=([1]=svz1 [2]=svz2 [extra]=extra [rebalanced]=rebalanced)
+
+usage() {
+    cat <<'EOF'
+svz               list the installed games
+svz [-w] GAME     start one: 1, 2, extra, rebalanced (-w: in a window, without gamescope)
+svz SUB ARGS      run svz-SUB when that command is on PATH (svz sync)
+svz -h
+
+Each game is a folder in ~/games/samurai-vs-zombies (or SVZ_ROOT): svz1, svz2, extra, rebalanced.
+All share the Wine prefix there.
+Saves: prefix/drive_c/users/$USER/AppData/LocalLow; Rebalanced: its own SaveData folder.
+EOF
+}
+
+game_exe() {
+    find "$ROOT/${DIR[$1]}" -maxdepth 2 -name '*.exe' ! -name 'UnityCrashHandler*' -print -quit 2>/dev/null
+}
+
+list() {
+    local g
+    for g in "${GAMES[@]}"; do
+        if [[ -n $(game_exe "$g") ]]; then printf '%-11s %s\n' "$g" "${NAME[$g]}"; fi
+    done
+}
+
+# Wine is no sandbox, but a mod has no reason to see the home folder: no Z: drive, no links into $HOME.
+init_prefix() {
+    wineboot -i >/dev/null 2>&1
+    wineserver -w
+    rm -f "$WINEPREFIX/dosdevices/z:" "$WINEPREFIX/dosdevices/g::"
+    find "$WINEPREFIX/drive_c/users" -type l | while IFS= read -r l; do rm "$l" && mkdir "$l"; done
+    ln -sfn "$(readlink -f "$ROOT")" "$WINEPREFIX/dosdevices/g:"
+    # a prefix update after a Wine upgrade would put the links back
+    echo disable >"$WINEPREFIX/.update-timestamp"
+}
+
+window=0
+if [[ ${1:-} == -w ]]; then
+    window=1
+    shift
+fi
+g=${1:-}
+case $g in
+    '')
+        list
+        exit 0
+        ;;
+    -h | --help)
+        usage
+        exit 0
+        ;;
+esac
+if [[ -z ${NAME[$g]:-} ]]; then
+    if command -v "svz-$g" >/dev/null 2>&1; then
+        shift
+        exec "svz-$g" "$@"
+    fi
+    printf 'svz: no game or command "%s"\n' "$g" >&2
+    list >&2
+    exit 1
+fi
+exe=$(game_exe "$g")
+if [[ -z $exe ]]; then
+    printf 'svz: %s is not installed in %s\n' "${NAME[$g]}" "$ROOT/${DIR[$g]}" >&2
+    exit 1
+fi
+
+export WINEPREFIX=$ROOT/prefix WINEDEBUG=-all
+# Unity brings its own Mono: skip Wine's Mono and Gecko installers and its menu entries
+export WINEDLLOVERRIDES='winemenubuilder.exe=d;mscoree=d;mshtml=d'
+[[ $(locale charmap 2>/dev/null) == UTF-8 ]] || export LC_ALL=C.UTF-8
+[[ -e $WINEPREFIX/system.reg ]] || init_prefix
+cd "$(dirname "$exe")"
+exe=${exe##*/}
+
+if ((window)); then
+    exec wine "$exe" -screen-fullscreen 0
+fi
+# primary output, else the first connected one with a mode
+read -r W H < <(xrandr --current | awk '/ connected primary [0-9]/ { p = $4 } / connected [0-9]/ && !f { f = $3 } END { split(p ? p : f, a, "[x+]"); print a[1], a[2] }')
+# gamescope's WSI layer crashes it on NVIDIA (syncobj import fails)
+export ENABLE_GAMESCOPE_WSI=0
+# Wine treats several monitors as one screen, so fullscreen spans them all: gamescope gives the game one.
+exec gamescope -W "${W:-1920}" -H "${H:-1080}" -f -- wine "$exe"

@@ -1,0 +1,92 @@
+# Details
+
+`svz` starts the community rebuilds of Samurai vs Zombies Defense 1 and 2 and two mods of 1. `svz sync` copies their saves between computers and a phone.
+
+## Get the games
+
+| Game                         | `svz` name   | Folder       | Project                                                                                                             |
+|------------------------------|--------------|--------------|---------------------------------------------------------------------------------------------------------------------|
+| Samurai vs Zombies Defense   | `1`          | `svz1`       | [Decomp-And-Recomp/Samurai-Vs-Zombies](https://github.com/Decomp-And-Recomp/Samurai-Vs-Zombies)                     |
+| Samurai vs Zombies Defense 2 | `2`          | `svz2`       | [Decomp-And-Recomp/Samurai-Vs-Zombies-2](https://github.com/Decomp-And-Recomp/Samurai-Vs-Zombies-2)                 |
+| Rebalanced Edition, mod of 1 | `rebalanced` | `rebalanced` | [ESAT586/SVZ1-4.0-Rebalanced-Edition](https://github.com/ESAT586/SVZ1-4.0-Rebalanced-Edition)                       |
+| Extra Edition, mod of 1      | `extra`      | `extra`      | [survivaler049/Samurai-Vs-Zombies-Extra-Edition](https://github.com/survivaler049/Samurai-Vs-Zombies-Extra-Edition) |
+
+1. Download the Windows build from the releases page of each project that you want.
+2. Unpack it into its folder in `~/games/samurai-vs-zombies`. The `.exe` can be in that folder or one level below.
+3. Run `svz`. It lists the games that it found.
+
+Set `SVZ_ROOT` to use a different game folder. The Extra Edition is closed source and has online parts.
+
+## How the games run
+
+- The first start makes a Wine prefix in the game folder, as `prefix`. All four games use it.
+- The prefix has no `Z:` drive and no links into the home folder. Drive `G:` is the game folder. Wine is not a sandbox, but a game has no reason to see your files.
+- `svz GAME` starts the game fullscreen through gamescope, at the size of the primary monitor. Without gamescope, Wine treats several monitors as one screen and the game covers them all.
+- `svz -w GAME` starts the game in a window, without gamescope.
+- Games 1 and 2 open a small start dialog first. Press `Play!`.
+- `svz NAME ARGS` runs the command `svz-NAME` when it is on `PATH`. `svz sync` works this way.
+
+## Saves
+
+The first three computer folders are in `prefix/drive_c/users/$USER/AppData/LocalLow`. The phone folders are in `/sdcard/Android/data`.
+
+| Game         | Computer                                 | Phone                                       | Files                                             |
+|--------------|------------------------------------------|---------------------------------------------|---------------------------------------------------|
+| `1`          | `Zweronz/Samurai Vs Zombies`             | no build for 64-bit phones                  | `save.data`, `prevsave.data`                      |
+| `2`          | `Decomp And Recomp/SvZ Defense 2`        | `com.decomprecomp.svz2/files`               | `local`, `local.bak`                              |
+| `extra`      | `KingWorld/Samurai-Vs-Zombies-Extra`     | `com.KingWorld.SamuraiVsZombiesExtra/files` | `save.data`, `prevsave.data`                      |
+| `rebalanced` | `rebalanced/SaveData` in the game folder | `com.esat586.svz1rebalanced/files/SaveData` | `save.data`, `prevsave.data`, `save.data.backup1` |
+
+The official Android packages are 32-bit. A phone that runs only 64-bit apps needs an arm64 build: for game 2, the one from [PhilippM7/Samurai-Vs-Zombies-2](https://github.com/PhilippM7/Samurai-Vs-Zombies-2); for the mods, the packages from their projects.
+
+## Save sync
+
+```sh
+svz sync                    # every save: game, place, time, size
+svz sync GAME from PLACE    # replace the save on this computer with the save at PLACE
+svz sync GAME to PLACE      # replace the save at PLACE with the save on this computer
+```
+
+`PLACE` is `phone`, or a computer named in `SVZ_PEERS`.
+
+### Another computer
+
+1. Install this repository and the games on the other computer too.
+2. Make sure that `ssh NAME` reaches it without a password prompt.
+3. Put `NAME` in `SVZ_PEERS`.
+
+### A phone
+
+1. Install `adb` on the computer. Turn on USB debugging or wireless debugging on the phone and accept the computer there.
+2. Start each game once on the phone. The command writes into the save files that exist. A file that adb makes belongs to the shell user, and the game cannot read it.
+
+When the adb of this computer does not see the phone, the command uses the adb of a peer. If the command started the adb server, it stops the server when it ends.
+
+### Settings
+
+The settings come from the environment, then from `KEY=VALUE` lines in `~/.config/svz/config`. The file is read as text and never run. A value can start with `~/`.
+
+| Key         | Meaning                                                      | Default                      |
+|-------------|--------------------------------------------------------------|------------------------------|
+| `SVZ_ROOT`  | the game folder                                              | `~/games/samurai-vs-zombies` |
+| `SVZ_PEERS` | the other computers, by their ssh names, with spaces between | none                         |
+| `SVZ_RSH`   | the program that runs a command line on a peer               | `ssh`                        |
+| `ADB`       | the adb program                                              | `adb`                        |
+
+```
+SVZ_PEERS=laptop
+ADB=~/android-sdk/platform-tools/adb
+```
+
+### What the command guards
+
+- It refuses to replace a save while the game runs on that computer. On the phone it stops the game first.
+- It keeps each save that it replaces, in `save-backups/GAME/TIME-PLACE` in the game folder. A phone save goes to the computer that ran the command. A computer save stays on its own computer.
+- It refuses an incoming save that has no main save file.
+
+### What is tested
+
+- The files arrive unchanged from a phone to a computer, between two computers, and from a computer to a phone. On the phone the file keeps its owner.
+- The Windows build of game 2 loaded a save from the phone build.
+- Not tested: the phone build of game 2 with a save that the Windows build wrote.
+- Not tested: the mods with a save from the other platform.

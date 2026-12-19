@@ -1,0 +1,263 @@
+#!/usr/bin/env bash
+# svz-sync: copy Samurai vs Zombies saves between this computer, other computers and a phone (svz sync).
+set -euo pipefail
+
+# settings: the environment first, then KEY=VALUE lines of the config file, which is never run as code
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/svz/config
+if [[ -r $conf ]]; then
+    while IFS='=' read -r k v || [[ -n $k ]]; do
+        case $k in
+            SVZ_ROOT | SVZ_PEERS | SVZ_RSH | ADB) [[ -n ${!k:-} ]] || printf -v "$k" %s "${v/#\~\//$HOME/}" ;;
+        esac
+    done <"$conf"
+fi
+ROOT=${SVZ_ROOT:-$HOME/games/samurai-vs-zombies}
+ADB=${ADB:-adb}
+read -ra PEERS <<<"${SVZ_PEERS:-}"
+read -ra RSH <<<"${SVZ_RSH:-ssh}"
+
+LOW=$ROOT/prefix/drive_c/users/$(id -un)/AppData/LocalLow
+GAMES=(1 2 extra rebalanced)
+declare -A GDIR=([1]=svz1 [2]=svz2 [extra]=extra [rebalanced]=rebalanced)
+declare -A SAVES=(
+    [1]="$LOW/Zweronz/Samurai Vs Zombies"
+    [2]="$LOW/Decomp And Recomp/SvZ Defense 2"
+    [extra]="$LOW/KingWorld/Samurai-Vs-Zombies-Extra"
+    [rebalanced]="$ROOT/rebalanced/SaveData"
+)
+# the first file is the save, the others are the game's own spare copies
+declare -A FILES=(
+    [1]='save.data prevsave.data'
+    [2]='local local.bak'
+    [extra]='save.data prevsave.data'
+    [rebalanced]='save.data prevsave.data save.data.backup1'
+)
+# folder under Android/data; there is no phone build of plain 1
+declare -A PHONE=(
+    [2]=com.decomprecomp.svz2/files
+    [extra]=com.KingWorld.SamuraiVsZombiesExtra/files
+    [rebalanced]=com.esat586.svz1rebalanced/files/SaveData
+)
+
+usage() {
+    cat <<'EOF'
+svz sync                   every save: game, place, time, size
+svz sync GAME from PLACE   replace this computer's save of GAME with PLACE's
+svz sync GAME to PLACE     replace PLACE's save of GAME with this computer's
+svz sync -h
+
+GAME: 1, 2, extra, rebalanced. PLACE: phone, or a computer named in SVZ_PEERS.
+Close the game on both sides first. A replaced save is kept in the save-backups folder of
+the game folder: a phone's on the computer that ran the command, a computer's own on it.
+
+Settings come from the environment, then from KEY=VALUE lines in ~/.config/svz/config:
+  SVZ_ROOT   the game folder (default ~/games/samurai-vs-zombies)
+  SVZ_PEERS  other computers that have svz-sync, by the names ssh knows, separated by spaces
+  SVZ_RSH    the program that runs a command line on a peer (default ssh)
+  ADB        the adb program (default adb)
+
+The phone needs USB or wireless debugging, and one start of each game before its first sync.
+When this computer's adb does not see the phone, a peer's adb is used.
+The phone has builds of 2, extra and rebalanced.
+EOF
+}
+
+die() {
+    printf 'svz sync: %s\n' "$*" >&2
+    exit 1
+}
+
+known() {
+    [[ -n ${1:-} && -n ${FILES[$1]:-} ]] || die "no game \"${1:-}\" (${GAMES[*]})"
+}
+
+existing() { # the save files of game $1 that exist here
+    local f
+    for f in ${FILES[$1]}; do
+        if [[ -f ${SAVES[$1]}/$f ]]; then printf '%s\n' "$f"; fi
+    done
+}
+
+running() { # a process works in the game's folder
+    local d c
+    d=$(readlink -f "$ROOT/${GDIR[$1]}")
+    for c in /proc/[0-9]*/cwd; do
+        [[ $(readlink "$c" 2>/dev/null) == "$d"* ]] && return 0
+    done
+    return 1
+}
+
+remote() { # run svz-sync on computer $1 with the other arguments
+    local host=$1 args
+    shift
+    printf -v args ' %q' "$@"
+    # an ssh command line often has no ~/.local/bin on its PATH
+    "${RSH[@]}" "$host" "PATH=\"\$HOME/.local/bin:\$PATH\" svz-sync$args"
+}
+
+serial='' via='' relay=1 started_adb=0 tmp=''
+cleanup() {
+    [[ -z $tmp ]] || rm -rf "$tmp"
+    # an idle adb server can make sound crackle on some computers: stop the one this run started
+    ((started_adb)) && "$ADB" kill-server >/dev/null 2>&1
+    return 0
+}
+trap cleanup EXIT
+
+# Set serial when this computer's adb sees the phone, else via to the peer to ask.
+# Call it before the first pipe.
+find_phone() {
+    local p
+    pgrep -x adb >/dev/null || started_adb=1
+    if "$ADB" start-server >/dev/null 2>&1; then
+        for _ in 1 2 3 4 5 6 7 8; do
+            serial=$("$ADB" devices 2>/dev/null | awk 'NR > 1 && $2 == "device" && $1 !~ /^emulator-/ { print $1; exit }') || true
+            # only a server that just started needs time to find the phone
+            if [[ -n $serial ]] || ((! started_adb)); then break; fi
+            sleep 1
+        done
+    fi
+    if [[ -n $serial ]] || ((! relay)); then return 0; fi
+    for p in "${PEERS[@]}"; do
+        # each question starts adb on the peer: do not ask an only peer
+        if ((${#PEERS[@]} == 1)) || remote "$p" phone-sh true </dev/null >/dev/null 2>&1; then
+            via=$p
+            return 0
+        fi
+    done
+}
+
+phone_sh() { # run a shell command on the phone, stdin and stdout raw
+    if [[ -n $serial ]]; then
+        "$ADB" -s "$serial" shell -T "$1"
+    elif [[ -n $via ]]; then
+        remote "$via" phone-sh "$1"
+    else
+        die 'no phone on adb: connect it by USB or turn wireless debugging on'
+    fi
+}
+
+stat_place() { # one line a game: its save's time and size at place $1
+    local g f list=''
+    case $1 in
+        phone)
+            for g in "${GAMES[@]}"; do
+                [[ -z ${PHONE[$g]:-} ]] || list+="$g:${PHONE[$g]}/${FILES[$g]%% *} "
+            done
+            phone_sh "cd /sdcard/Android/data && for p in $list; do f=\${p#*:}; [ -f \$f ] && echo \"\${p%%:*} \$(stat -c %y \$f | cut -c1-16) \$(stat -c %s \$f)\"; done; true" </dev/null
+            ;;
+        here)
+            for g in "${GAMES[@]}"; do
+                f=${SAVES[$g]}/${FILES[$g]%% *}
+                if [[ -f $f ]]; then printf '%s %s %s\n' "$g" "$(date -r "$f" '+%Y-%m-%d %H:%M')" "$(stat -c %s "$f")"; fi
+            done
+            ;;
+        *) remote "$1" stat </dev/null ;;
+    esac
+}
+
+status() {
+    local p g day time size
+    find_phone
+    printf '%-11s %-10s %-17s %s\n' GAME WHERE SAVED BYTES
+    for p in here "${PEERS[@]}" phone; do
+        stat_place "$p" 2>/dev/null | while read -r g day time size; do
+            printf '%-11s %-10s %-17s %s\n' "$g" "$p" "$day $time" "$size"
+        done || printf '%-11s %-10s %s\n' - "$p" 'no answer'
+    done | sort -s -k1,1
+}
+
+pack() { # tar of game $1's save at place $2, on stdout
+    local g=$1 files
+    case $2 in
+        phone)
+            [[ -n ${PHONE[$g]:-} ]] || die "the phone has no build of $g"
+            phone_sh "cd /sdcard/Android/data/${PHONE[$g]} && tar -cf - \$(ls ${FILES[$g]} 2>/dev/null)" </dev/null
+            ;;
+        here)
+            mapfile -t files < <(existing "$g")
+            ((${#files[@]})) || die "no save of $g on $(uname -n)"
+            tar -C "${SAVES[$g]}" -cf - "${files[@]}"
+            ;;
+        *) remote "$2" pack "$g" </dev/null ;;
+    esac
+}
+
+unpack() { # replace game $1's save at place $2 with the tar on stdin
+    local g=$1 place=$2 main=${FILES[$1]%% *} keep dir f files
+    if [[ $place != phone && $place != here ]]; then
+        remote "$place" unpack "$g"
+        return
+    fi
+    tmp=$(mktemp -d)
+    trap cleanup EXIT # again: this runs in a pipe's subshell, which drops the trap
+    tar -C "$tmp" -xf -
+    [[ -s $tmp/$main ]] || die "the incoming save of $g has no $main"
+    keep=$ROOT/save-backups/$g/$(date +%Y%m%d-%H%M%S)-$place
+    if [[ $place == phone ]]; then
+        [[ -n ${PHONE[$g]:-} ]] || die "the phone has no build of $g"
+        dir=/sdcard/Android/data/${PHONE[$g]}
+        mkdir -p "$keep"
+        if ! pack "$g" phone | tar -C "$keep" -xf - 2>/dev/null || [[ ! -s $keep/$main ]]; then
+            die "the phone has no save of $g: start the game there once, then repeat"
+        fi
+        # write in place: a file that adb creates belongs to the shell, and the game cannot read it
+        tar -C "$tmp" -cf - . | phone_sh "d=/data/local/tmp/svz-sync.\$\$; mkdir \$d && tar -C \$d -xf - || exit 1; am force-stop ${PHONE[$g]%%/*}; for f in ${FILES[$g]}; do [ -f \$d/\$f ] && [ -f $dir/\$f ] && cat \$d/\$f > $dir/\$f; done; rm -rf \$d"
+        place='the phone'
+    else
+        running "$g" && die "$g runs on $(uname -n): close it first"
+        mapfile -t files < <(existing "$g")
+        if ((${#files[@]})); then
+            mkdir -p "$keep"
+            cp -p -t "$keep" "${files[@]/#/${SAVES[$g]}/}"
+        fi
+        mkdir -p "${SAVES[$g]}"
+        for f in ${FILES[$g]}; do
+            if [[ -f $tmp/$f ]]; then cp -p "$tmp/$f" "${SAVES[$g]}/$f"; fi
+        done
+        place=$(uname -n)
+    fi
+    if [[ -d $keep ]]; then keep="; the old save is in ${keep/#$HOME/\~}"; else keep=''; fi
+    printf 'svz sync: %s replaced on %s%s\n' "$g" "$place" "$keep" >&2
+}
+
+case ${1:-} in
+    '')
+        status
+        exit 0
+        ;;
+    -h | --help)
+        usage
+        exit 0
+        ;;
+    # plumbing, run by another computer through SVZ_RSH: these work here and never ask a peer
+    stat)
+        stat_place here
+        exit
+        ;;
+    phone-sh)
+        relay=0
+        find_phone
+        phone_sh "$2"
+        exit
+        ;;
+    pack | unpack)
+        known "${2:-}"
+        "$1" "$2" here
+        exit
+        ;;
+esac
+g=$1 dir=${2:-} place=${3:-}
+known "$g"
+if [[ $dir != from && $dir != to ]] || [[ -z $place ]]; then
+    usage >&2
+    exit 1
+fi
+if [[ $place != phone && " ${PEERS[*]} " != *" $place "* ]]; then
+    die "\"$place\" is not the phone or a computer in SVZ_PEERS (${PEERS[*]:-none set})"
+fi
+[[ $place != phone ]] || find_phone
+case $dir in
+    from) pack "$g" "$place" | unpack "$g" here ;;
+    to) pack "$g" here | unpack "$g" "$place" ;;
+esac

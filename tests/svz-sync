@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Installs into a temporary home, then moves a fake save between two game folders: "here" and a peer.
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+tmp=$(mktemp -d)
+pid=''
+trap '[[ -z $pid ]] || kill "$pid" 2>/dev/null; rm -rf "$tmp"' EXIT
+fail() {
+    echo "FAIL: $*" >&2
+    exit 1
+}
+
+export HOME=$tmp/home
+unset XDG_CONFIG_HOME XDG_DATA_HOME SVZ_ROOT SVZ_PEERS SVZ_RSH ADB
+"$repo/install" >/dev/null
+PATH=$HOME/.local/bin:$PATH
+here=$HOME/games/samurai-vs-zombies/rebalanced peer=$tmp/peer/rebalanced
+mkdir -p "$here/SaveData" "$peer/SaveData" "$HOME/.config/svz"
+echo new >"$here/SaveData/save.data"
+echo old >"$peer/SaveData/save.data"
+touch "$here/game.exe"
+
+# stands in for ssh: runs the command line here, on the peer's game folder
+cat >"$HOME/rsh" <<EOF
+#!/bin/sh
+SVZ_ROOT='$tmp/peer' exec sh -c "\$2"
+EOF
+chmod +x "$HOME/rsh"
+printf '# a comment\nSVZ_PEERS=other\nSVZ_RSH=~/rsh\nADB=~/no-adb\nPATH=/nonexistent' >"$HOME/.config/svz/config"
+
+[[ $(svz) == 'rebalanced '* ]] || fail 'svz does not list the game'
+
+svz sync rebalanced to other 2>/dev/null
+[[ $(<"$peer/SaveData/save.data") == new ]] || fail 'the save did not reach the peer'
+[[ $(cat "$tmp"/peer/save-backups/rebalanced/*/save.data) == old ]] || fail 'the replaced save was not kept'
+[[ $(svz sync | grep -c '^rebalanced  *\(here\|other\) ') == 2 ]] || fail 'the list lacks a place'
+
+echo newer >"$peer/SaveData/save.data"
+cd "$here"
+sleep 30 &
+pid=$!
+cd /
+if svz sync rebalanced from other 2>/dev/null; then fail 'replaced the save of a running game'; fi
+[[ $(<"$here/SaveData/save.data") == new ]] || fail 'the save of a running game changed'
+kill "$pid"
+wait "$pid" 2>/dev/null || true
+pid=''
+svz sync rebalanced from other 2>/dev/null
+[[ $(<"$here/SaveData/save.data") == newer ]] || fail 'the save did not come from the peer'
+
+if svz sync rebalanced to nowhere 2>/dev/null; then fail 'took a place that is not a peer'; fi
+echo ok
