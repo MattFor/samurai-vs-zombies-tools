@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""svz-mp-patch: fix the multiplayer touch-input freeze in the ARM64 Android build of SvZ 2 (svz mp-patch).
+
+svz mp-patch IN.apk OUT.apk [--keystore KEY.jks]
+
+Patches PhilippM7/Samurai-Vs-Zombies-2 v1.1-arm64 (SvZ2-arm64.apk) in both arm64-v8a and armeabi-v7a
+libil2cpp.so: reorders the Event_ProcessDone = null store ahead of ProcessDoneHandler::Invoke in
+GluiProcessBase::ProcessDone and GluiProcessBase::OnProcessDone so re-entrant ALERT_CLEAR does not
+wipe the Exit phase callback and leave Machine_Alerts blocking all touch input forever.
+"""
+
+import argparse
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+SIGNATURE_FILES = (".SF", ".RSA", ".DSA", ".EC", "MANIFEST.MF")
+
+PATCHES: dict[str, tuple[str, tuple[tuple[int, bytes, bytes, str], ...]]] = {
+	"lib/arm64-v8a/libil2cpp.so": (
+		"479a8a4e95a9e4df414a7310a1b2b9c4e98997fcda13ffc5ad4887584a2a0966",
+		(
+			(
+				0x00B69440,
+				bytes.fromhex("e10313aa 12000094 7f0e00f9"),
+				bytes.fromhex("7f0e00f9 e10313aa 11000094"),
+				"arm64 GluiProcessBase::ProcessDone",
+			),
+			(
+				0x00B69470,
+				bytes.fromhex("e10313aa 06000094 7f0e00f9"),
+				bytes.fromhex("7f0e00f9 e10313aa 05000094"),
+				"arm64 GluiProcessBase::OnProcessDone",
+			),
+		),
+	),
+	"lib/armeabi-v7a/libil2cpp.so": (
+		"8f1d9b698c1231d8f68de618cda1aa7e13ec32c6be71c7d31f2447ce89a66eda",
+		(
+			(
+				0x008CCB28,
+				bytes.fromhex("0410a0e1 0e0000eb 0000a0e3 0c0084e5"),
+				bytes.fromhex("0020a0e3 0c2084e5 0410a0e1 0c0000eb"),
+				"armv7 GluiProcessBase::ProcessDone",
+			),
+			(
+				0x008CCB54,
+				bytes.fromhex("0410a0e1 030000eb 0000a0e3 0c0084e5"),
+				bytes.fromhex("0020a0e3 0c2084e5 0410a0e1 010000eb"),
+				"armv7 GluiProcessBase::OnProcessDone",
+			),
+		),
+	),
+}
+
+
+def die(msg: str) -> None:
+	sys.exit(f"svz-mp-patch: {msg}")
+
+
+def is_sig_entry(name: str) -> bool:
+	if not name.startswith("META-INF/"):
+		return False
+	base = name[len("META-INF/") :]
+	return "/" not in base and base.endswith(SIGNATURE_FILES)
+
+
+def patch_library(name: str, raw: bytes) -> bytes:
+	expected_sha, hunks = PATCHES[name]
+	actual_sha = hashlib.sha256(raw).hexdigest()
+	if actual_sha != expected_sha:
+		die(f"{name} is not the v1.1-arm64 build this tool knows (sha256 {actual_sha})")
+	buf = bytearray(raw)
+	for offset, expected, replacement, label in hunks:
+		actual = bytes(buf[offset : offset + len(expected)])
+		if actual != expected:
+			die(f"{name} ({label}) at {offset:#x}: unexpected bytes")
+		buf[offset : offset + len(replacement)] = replacement
+	return bytes(buf)
+
+
+def build_tool(name: str) -> tuple[str, Path | None]:
+	found = shutil.which(name)
+	if found:
+		return found, None
+	roots = [
+		os.environ.get("ANDROID_HOME"),
+		os.environ.get("ANDROID_SDK_ROOT"),
+		str(Path.home() / "applications/android-sdk"),
+		str(Path.home() / "Android/Sdk"),
+	]
+	for root in roots:
+		if not root:
+			continue
+		sdk = Path(root)
+		tools = sorted(sdk.glob(f"build-tools/*/{name}"))
+		if tools:
+			lib64 = sdk / "platform-tools/lib64"
+			return str(tools[-1]), lib64 if lib64.is_dir() else None
+	die(f"{name} not found: put Android build-tools on PATH or set ANDROID_HOME")
+	raise AssertionError
+
+
+def ensure_keystore(keystore: Path) -> None:
+	if keystore.exists():
+		return
+	keystore.parent.mkdir(parents=True, exist_ok=True)
+	subprocess.run(
+		[
+			"keytool",
+			"-genkeypair",
+			"-keystore",
+			str(keystore),
+			"-storetype",
+			"PKCS12",
+			"-alias",
+			"svz2fix",
+			"-keyalg",
+			"RSA",
+			"-keysize",
+			"2048",
+			"-validity",
+			"36500",
+			"-storepass",
+			"android",
+			"-keypass",
+			"android",
+			"-dname",
+			"CN=svz-mp-patch",
+		],
+		check=True,
+		capture_output=True,
+	)
+
+
+def main(argv: list[str] | None = None) -> None:
+	p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+	p.add_argument("apk", type=Path, help="source SvZ2-arm64.apk (v1.1-arm64)")
+	p.add_argument("out", type=Path, help="patched, 16 KB-aligned, signed APK to write")
+	p.add_argument(
+		"--keystore",
+		type=Path,
+		default=Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+		/ "samurai-vs-zombies-tools/svz2-mp-fix.jks",
+		help="signing key, created on first use; keep it so updates preserve progress",
+	)
+	args = p.parse_args(argv)
+
+	if args.apk.resolve() == args.out.resolve():
+		die("refusing to overwrite input APK in place")
+
+	zipalign, lib64 = build_tool("zipalign")
+	apksigner, _ = build_tool("apksigner")
+	ensure_keystore(args.keystore)
+
+	env = os.environ.copy()
+	if lib64:
+		old = env.get("LD_LIBRARY_PATH", "")
+		env["LD_LIBRARY_PATH"] = f"{lib64}:{old}" if old else str(lib64)
+
+	with tempfile.TemporaryDirectory(prefix="svz-mp-patch-") as tmp_dir:
+		tmp = Path(tmp_dir)
+		unsigned = tmp / "unsigned.apk"
+		aligned = tmp / "aligned.apk"
+
+		patched_count = 0
+		with zipfile.ZipFile(args.apk, "r") as zin, zipfile.ZipFile(unsigned, "w") as zout:
+			for info in zin.infolist():
+				if is_sig_entry(info.filename):
+					continue
+				data = zin.read(info.filename)
+				if info.filename in PATCHES:
+					data = patch_library(info.filename, data)
+					patched_count += 1
+				zout.writestr(info, data, compress_type=info.compress_type)
+
+		if patched_count != len(PATCHES):
+			die(f"expected {len(PATCHES)} libraries in {args.apk}, found {patched_count}")
+
+		subprocess.run([zipalign, "-f", "-P", "16", "4", str(unsigned), str(aligned)], env=env, check=True)
+		args.out.parent.mkdir(parents=True, exist_ok=True)
+		subprocess.run(
+			[
+				apksigner,
+				"sign",
+				"--ks",
+				str(args.keystore),
+				"--ks-key-alias",
+				"svz2fix",
+				"--ks-pass",
+				"pass:android",
+				"--key-pass",
+				"pass:android",
+				"--v1-signing-enabled",
+				"true",
+				"--v2-signing-enabled",
+				"true",
+				"--v3-signing-enabled",
+				"true",
+				"--out",
+				str(args.out),
+				str(aligned),
+			],
+			env=env,
+			check=True,
+		)
+
+	print(f"wrote {args.out}")
+
+
+if __name__ == "__main__":
+	main()

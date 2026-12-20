@@ -34,10 +34,10 @@ def patched(data, edits):
 EDITS_A = ((4, "00010203", "17000000"), (17, "01", "2a"))
 EDITS_B = ((0, "0001", "ffff"),)
 FAKE = {
-	"1": (("Managed/Assembly-CSharp.dll", sha(A), sha(patched(A, EDITS_A)), EDITS_A),),
+	"1": (("Managed/Assembly-CSharp.dll", ((sha(A), sha(patched(A, EDITS_A))),), EDITS_A),),
 	"2": (
-		("Managed/Assembly-CSharp.dll", sha(A), sha(patched(A, EDITS_A)), EDITS_A),
-		("resources.assets", sha(B), sha(patched(B, EDITS_B)), EDITS_B),
+		("Managed/Assembly-CSharp.dll", ((sha(A), sha(patched(A, EDITS_A))),), EDITS_A),
+		("resources.assets", ((sha(B), sha(patched(B, EDITS_B))),), EDITS_B),
 	),
 }
 
@@ -68,8 +68,8 @@ class SvzIap(unittest.TestCase):
 
 	def test_switch_on_and_back(self):
 		self.assertIn("2: free store", self.run_main("2"))
-		self.assertEqual(sha(self.dll2.read_bytes()), FAKE["2"][0][2])
-		self.assertEqual(sha(self.res2.read_bytes()), FAKE["2"][1][2])
+		self.assertEqual(sha(self.dll2.read_bytes()), FAKE["2"][0][1][0][1])
+		self.assertEqual(sha(self.res2.read_bytes()), FAKE["2"][1][1][0][1])
 		self.assertIn("(already)", self.run_main("2"))
 		self.assertIn("2: original", self.run_main("2", "--undo"))
 		self.assertEqual(self.dll2.read_bytes(), A)
@@ -103,11 +103,13 @@ class SvzIap(unittest.TestCase):
 class Table(unittest.TestCase):
 	def test_shipped_edits_are_well_formed(self):
 		for game, files in si.PATCHES.items():
-			for rel, orig, new, edits in files:
+			for rel, pairs, edits in files:
 				with self.subTest(game=game, file=rel):
-					self.assertRegex(orig, "^[0-9a-f]{64}$")
-					self.assertRegex(new, "^[0-9a-f]{64}$")
-					self.assertNotEqual(orig, new)
+					self.assertTrue(pairs)
+					for orig, new in pairs:
+						self.assertRegex(orig, "^[0-9a-f]{64}$")
+						self.assertRegex(new, "^[0-9a-f]{64}$")
+						self.assertNotEqual(orig, new)
 					spans = sorted((off, off + len(old) // 2) for off, old, _ in edits)
 					self.assertTrue(all(a[1] <= b[0] for a, b in itertools.pairwise(spans)), "edits overlap")
 					for _, old, new_hex in edits:

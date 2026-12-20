@@ -15,6 +15,8 @@ Launcher and save sync for the community builds of Samurai vs Zombies Defense 1 
 - `svz sync` keeps each save that it replaces, and it refuses while the game runs on that computer.
 - Add Glu coins, the premium currency, to a save on any of them. `svz coins` edits the save and keeps the old one.
 - Make every purchase in the store of the PC builds free. `svz iap` changes a few known bytes of each game, and `--undo` puts them back.
+- Fix desktop menus and corner buttons in PC builds of games 1 and 2 (`svz ui`, composable with `svz iap`, reversible with `--undo`).
+- Fix the multiplayer touch-input freeze in the ARM64 Android build of game 2 (`svz mp-patch`).
 - The repository holds no game files. The guide links to the community builds to download.
 
 ## Requirements
@@ -33,7 +35,7 @@ cd samurai-vs-zombies-tools
 ./install
 ```
 
-`./install` links `svz`, `svz-sync`, `svz-coins` and `svz-iap` into `~/.local/bin` and writes menu entries for games 1 and 2. Keep the clone: the links point into it. Then put the games in place as the guide says.
+`./install` links `svz`, `svz-sync`, `svz-coins`, `svz-iap`, `svz-ui` and `svz-mp-patch` into `~/.local/bin` and writes menu entries for games 1 and 2. Keep the clone: the links point into it. Then put the games in place as the guide says.
 
 ## Usage
 
@@ -47,6 +49,8 @@ svz sync 2 to laptop     # replace the save on the computer that ssh knows as "l
 svz coins 2              # add 1000 Glu coins to the save of game 2 on this computer
 svz coins 2 5000 phone   # add 5000 to the save of game 2 on the phone
 svz iap 2                # make every purchase in the store of game 2 free
+svz ui 1                 # fix snapping menus and corner buttons on desktop
+svz mp-patch SvZ2-arm64.apk SvZ2-arm64-fixed.apk   # fix Android multiplayer touch freeze
 ```
 
 [docs/details.md](docs/details.md) has the game folders, the save locations, the sync settings, the save formats, the free store and what is tested.

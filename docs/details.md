@@ -150,3 +150,24 @@ The Extra Edition is refused: it has online play. The phone builds are native co
 - Rebalanced: the bank opened from the booster packs and from a shop item, and the item came back after the purchase. The revive, pachinko and legion cooldown notes use the same change but were not opened.
 - Game 2: two Glu coin packs, a coin pack from the "need more" window and the Daimyo bundle went into the save, and the Daimyo hero arrived at level 5.
 - `--undo` gave back files with the original checksums.
+
+## Desktop UI patch (`svz ui`)
+
+```sh
+svz ui                  # show which installed PC builds have the desktop UI patch
+svz ui 1                # patch game 1 (snapping menus, mouse wheel, enlarged corner buttons)
+svz ui 2                # patch game 2 (240 FPS wheel/tween snapping, enlarged unclipped corner buttons)
+svz ui 2 --undo         # restore original UI bytes
+```
+
+`svz ui` composes cleanly with `svz iap` in either order (zero overlapping bytes, checked by SHA-256).
+
+## Android multiplayer touch-freeze patch (`svz mp-patch`)
+
+```sh
+svz mp-patch SvZ2-arm64.apk SvZ2-arm64-mp-fixed.apk
+```
+
+In `PhilippM7/Samurai-Vs-Zombies-2` (`v1.1-arm64`), `GluiProcessBase.OnProcessDone()` invokes `Event_ProcessDone(this)` before setting `Event_ProcessDone = null`. Entering Multiplayer with `OfflineBackend` triggers a synchronous re-entrant `ALERT_CLEAR` that re-subscribes `Event_ProcessDone` for the exit phase, which the outer call then wipes to `null`. `Machine_Alerts` remains stuck at exclusive layer 2 and `InputExcluder` drops all touch input.
+
+`svz mp-patch` verifies the SHA-256 of both `lib/arm64-v8a/libil2cpp.so` and `lib/armeabi-v7a/libil2cpp.so`, reorders the null store ahead of `bl ProcessDoneHandler::Invoke` in `GluiProcessBase::ProcessDone` and `GluiProcessBase::OnProcessDone`, 16 KB-aligns with `zipalign -P 16 4`, and signs with a persistent keystore in `~/.local/share/samurai-vs-zombies-tools/svz2-mp-fix.jks`. Back up your phone save (`svz sync 2 from phone`) before uninstalling the upstream-signed APK once.

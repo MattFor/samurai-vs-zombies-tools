@@ -30,8 +30,16 @@ PATCHES = {
 	"1": (
 		(
 			"Managed/Assembly-CSharp.dll",
-			"a7c567cbcd047ad6f6e62d52871ea3968873ea6cc1b07ebdc23b1b8f42d494c1",
-			"cb87c000f2ec51452f6605039544299c76b6165848158c6c57503f0e28b8e527",
+			(
+				(
+					"a7c567cbcd047ad6f6e62d52871ea3968873ea6cc1b07ebdc23b1b8f42d494c1",
+					"cb87c000f2ec51452f6605039544299c76b6165848158c6c57503f0e28b8e527",
+				),
+				(
+					"cdea24de65f94f8b09215a1fe6f4c3f36f89535564a0e7ec7dd1bf1913ac23d3",
+					"7b2ea638237b42039523f478a93bd485cb17a6c803c9672f3c51a98ab6b363da",
+				),
+			),
 			(
 				(0x2C7A6, "7e37040004", "1700000000"),
 				(
@@ -47,8 +55,16 @@ PATCHES = {
 	"2": (
 		(
 			"Managed/Assembly-CSharp.dll",
-			"eec6aee6f0a444bc97c5ae7fbb909f70ae28d6ffb55a664b6bcaf1bf8d7ec37c",
-			"cb793016f190ab2ecda3b23c090c1df07f26cf4f6a8c58ab88d5f835f2ae05cb",
+			(
+				(
+					"eec6aee6f0a444bc97c5ae7fbb909f70ae28d6ffb55a664b6bcaf1bf8d7ec37c",
+					"cb793016f190ab2ecda3b23c090c1df07f26cf4f6a8c58ab88d5f835f2ae05cb",
+				),
+				(
+					"85ac927d025e3a304cdd342252ab8abaff76032c228c64f1d2c491db81888746",
+					"186aecd20233ca9fdbcc806135dc397320e3c807476ace50cbeadd0799b21aaa",
+				),
+			),
 			(
 				(0x4B356, "0200", "0500"),
 				(
@@ -60,8 +76,12 @@ PATCHES = {
 		),
 		(
 			"resources.assets",
-			"cb7a3aed769719ade2bfde53116799cd12e62892887b4bd85dcd8fcffdd0fe4d",
-			"042355d0683cbaba78872897595f7a3508459566e2f3d8814c8ab50d44a249c4",
+			(
+				(
+					"cb7a3aed769719ade2bfde53116799cd12e62892887b4bd85dcd8fcffdd0fe4d",
+					"042355d0683cbaba78872897595f7a3508459566e2f3d8814c8ab50d44a249c4",
+				),
+			),
 			(
 				(0x1D96A6A, "00", "01"),
 				(0x1D7C42A, "00", "01"),
@@ -75,8 +95,12 @@ PATCHES = {
 	"rebalanced": (
 		(
 			"Managed/Assembly-CSharp.dll",
-			"ba617870286fe45e935570f6ec6b8e647d90c3ad5b8432a8c1c51ac01d764580",
-			"c3d268860100f70dbc8f39583306a12b77a7095b4b46d98bb824ca36030fd5ed",
+			(
+				(
+					"ba617870286fe45e935570f6ec6b8e647d90c3ad5b8432a8c1c51ac01d764580",
+					"c3d268860100f70dbc8f39583306a12b77a7095b4b46d98bb824ca36030fd5ed",
+				),
+			),
 			(
 				(0x4DD77, "7ea2050004", "1700000000"),
 				(0x4DC32, "0200", "0700"),
@@ -145,8 +169,14 @@ def find(game, rel):
 	return hits[0]
 
 
-def state(data, orig, new):
-	return {orig: "original", new: "free store"}.get(hashlib.sha256(data).hexdigest(), "unknown build")
+def state(data, pairs):
+	h = hashlib.sha256(data).hexdigest()
+	for orig, new in pairs:
+		if h == orig:
+			return ("original", orig, new)
+		if h == new:
+			return ("free store", orig, new)
+	return ("unknown build", None, None)
 
 
 def change(data, edits, undo):
@@ -177,15 +207,15 @@ def switch(game, undo):
 	"""Check every file of the game before one is written."""
 	want = "original" if undo else "free store"
 	todo = []
-	for rel, orig, new, edits in PATCHES[game]:
+	for rel, pairs, edits in PATCHES[game]:
 		path = find(game, rel)
 		data = path.read_bytes()
-		have = state(data, orig, new)
+		have, orig, new = state(data, pairs)
 		if have == "unknown build":
 			raise Refused(f"{path}: not the build this patch knows (sha256 {hashlib.sha256(data).hexdigest()})")
 		if have != want:
 			out = change(data, edits, undo)
-			if state(out, orig, new) != want:
+			if hashlib.sha256(out).hexdigest() != (orig if undo else new):
 				raise Refused(f"{path}: the result does not match its checksum")
 			todo.append((path, out))
 	for path, out in todo:
@@ -196,7 +226,7 @@ def switch(game, undo):
 def show():
 	for game in PATCHES:
 		try:
-			states = {state(find(game, rel).read_bytes(), orig, new) for rel, orig, new, _ in PATCHES[game]}
+			states = {state(find(game, rel).read_bytes(), pairs)[0] for rel, pairs, _ in PATCHES[game]}
 		except Refused:
 			continue  # not installed
 		print(f"{game:<11} {states.pop() if len(states) == 1 else 'mixed: run svz iap ' + game}")
