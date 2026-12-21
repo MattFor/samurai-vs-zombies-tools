@@ -49,5 +49,28 @@ pid=''
 svz sync rebalanced from other 2>/dev/null
 [[ $(<"$here/SaveData/save.data") == newer ]] || fail 'the save did not come from the peer'
 
+# stands in for adb and a phone: runs the shell command here, on a fake phone's folders
+cat >"$HOME/fake-adb" <<EOF
+#!/bin/sh
+case "\$*" in
+    devices) printf 'List of devices attached\nfake\tdevice\n' ;;
+    *' shell -T '*)
+        am() { :; }
+        eval "\$(printf %s "\$5" | sed 's|/sdcard/|$tmp/phone/|g; s|/data/local/tmp/|$tmp/|g')"
+        ;;
+esac
+EOF
+chmod +x "$HOME/fake-adb"
+export ADB=$HOME/fake-adb
+phone=$tmp/phone/Android/data/com.esat586.svz1rebalanced/files/SaveData
+mkdir -p "$phone"
+echo phone >"$phone/save.data"
+svz sync rebalanced to phone 2>/dev/null
+[[ $(<"$phone/save.data") == newer ]] || fail 'the save did not reach the phone'
+[[ $(cat "$HOME"/games/samurai-vs-zombies/save-backups/rebalanced/*-phone/save.data) == phone ]] || fail "the phone's old save was not kept"
+chmod a-w "$phone/save.data"
+if out=$(svz sync rebalanced to phone 2>&1); then fail 'reported success after a failed write to the phone'; fi
+[[ $out == *'the old save is in'* && $out != *replaced* ]] || fail "a failed write to the phone says: $out"
+
 if svz sync rebalanced to nowhere 2>/dev/null; then fail 'took a place that is not a peer'; fi
 echo ok

@@ -202,7 +202,8 @@ unpack() { # replace game $1's save at place $2 with the tar on stdin
             die "the phone has no save of $g: start the game there once, then repeat"
         fi
         # write in place: a file that adb creates belongs to the shell, and the game cannot read it
-        tar -C "$tmp" -cf - . | phone_sh "d=/data/local/tmp/svz-sync.\$\$; mkdir \$d && tar -C \$d -xf - || exit 1; am force-stop ${PHONE[$g]%%/*}; for f in ${FILES[$g]}; do [ -f \$d/\$f ] && [ -f $dir/\$f ] && cat \$d/\$f > $dir/\$f; done; rm -rf \$d"
+        tar -C "$tmp" -cf - . | phone_sh "d=/data/local/tmp/svz-sync.\$\$; mkdir \$d && tar -C \$d -xf - || exit 1; am force-stop ${PHONE[$g]%%/*}; bad=0; for f in ${FILES[$g]}; do [ -f \$d/\$f ] && [ -f $dir/\$f ] || continue; cat \$d/\$f > $dir/\$f || bad=1; done; rm -rf \$d; exit \$bad" \
+            || die "could not write the whole save of $g on the phone; the old save is in ${keep/#$HOME/\~}"
         place='the phone'
     else
         running "$g" && die "$g runs on $(uname -n): close it first"
