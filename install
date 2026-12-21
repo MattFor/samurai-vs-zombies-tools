@@ -2,17 +2,24 @@
 
 # Install the launchers for the current user.
 #
-#   ./install            link bin/* into ~/.local/bin and write menu entries for svz 1 and svz 2
+#   ./install            link bin/* into ~/.local/bin and write menu entries for svz 1 and svz 2,
+#                        and for the mods that are in place (extra, rebalanced)
 #   ./install --remove   remove those links and menu entries
 #
-# The menu entries name the icons svz1 and svz2. No icon is installed.
+# The menu entries name the icons svz1, svz2, svz-extra and svz-rebalanced. No icon is installed.
 
 set -eu
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 BIN="$HOME/.local/bin"
 APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-ENTRIES="svz-1 svz-2"
+# the game folder, found as bin/svz finds it
+ROOT="${SVZ_ROOT:-$(sed -n 's/^SVZ_ROOT=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/svz/config" 2>/dev/null | tail -n 1)}"
+case "$ROOT" in
+    '') ROOT="$HOME/games/samurai-vs-zombies" ;;
+    \~/*) ROOT="$HOME/${ROOT#??}" ;;
+esac
+ENTRIES="svz-1 svz-2 svz-extra svz-rebalanced"
 
 entry() { # entry FILE NAME COMMAND ICON
     printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\nIcon=%s\nTerminal=false\nCategories=Game;\n' \
@@ -52,6 +59,8 @@ for f in "$SRC"/bin/*; do
 done
 entry svz-1 'Samurai vs Zombies Defense' 'svz 1' svz1
 entry svz-2 'Samurai vs Zombies Defense 2' 'svz 2' svz2
+if [ -d "$ROOT/extra" ]; then entry svz-extra 'Samurai vs Zombies: Extra Edition' 'svz extra' svz-extra; fi
+if [ -d "$ROOT/rebalanced" ]; then entry svz-rebalanced 'Samurai vs Zombies: Rebalanced Edition' 'svz rebalanced' svz-rebalanced; fi
 echo "menu entries: $APPS"
 
 case ":$PATH:" in

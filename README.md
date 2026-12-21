@@ -35,7 +35,7 @@ cd samurai-vs-zombies-tools
 ./install
 ```
 
-`./install` links `svz`, `svz-sync`, `svz-coins`, `svz-iap`, `svz-ui` and `svz-mp-patch` into `~/.local/bin` and writes menu entries for games 1 and 2. Keep the clone: the links point into it. Then put the games in place as the guide says.
+`./install` links `svz`, `svz-sync`, `svz-coins`, `svz-iap`, `svz-ui` and `svz-mp-patch` into `~/.local/bin` and writes menu entries for games 1 and 2. Run it again after you add a mod: Extra and Rebalanced then get an entry too. Keep the clone: the links point into it. Then put the games in place as the guide says.
 
 ## Usage
 
