@@ -30,8 +30,8 @@ jobs:
       - name: Shell
         run: |
           sh -n install
-          shellcheck install bin/svz bin/svz-sync tests/svz-sync
-          shfmt -d -i 4 -ci -bn install bin/svz bin/svz-sync tests/svz-sync
+          shellcheck install bin/svz bin/svz-sync tests/svz-sync tests/svz-jail
+          shfmt -d -i 4 -ci -bn install bin/svz bin/svz-sync tests/svz-sync tests/svz-jail
 
       - name: Ruff
         run: |
@@ -56,6 +56,7 @@ jobs:
           bin/svz -h >/dev/null
           bin/svz-sync -h >/dev/null
           tests/svz-sync
+          tests/svz-jail
           bin/svz-coins -h >/dev/null
           bin/svz-iap -h >/dev/null
           bin/svz-ui -h >/dev/null

@@ -20,7 +20,12 @@ Set `SVZ_ROOT` to use a different game folder. The Extra Edition is closed sourc
 ## How the games run
 
 - The first start makes a Wine prefix in the game folder, as `prefix`. All four games use it.
-- The prefix has no `Z:` drive and no links into the home folder. Drive `G:` is the game folder. Wine is not a sandbox, but a game has no reason to see your files.
+- The prefix has no `Z:` drive and no links into the home folder. Drive `G:` is the game folder.
+- Wine is not a sandbox, so each game runs in firejail. The game does not see your home folder, the `/tmp` of other programs, your ssh-agent or your keyring. It can still read files outside your home folder that your user can read.
+- `SVZ_NO_JAIL=1 svz GAME` starts a game without firejail, for a game that does not run in it. The game can then read all your files.
+- Game 1 and Rebalanced have no network. Game 2 and the Extra Edition keep it for online play, so they can also reach your local network.
+- In fullscreen the game sees only the X server of gamescope. With `-w` it sees your desktop's X server: it can read the screen and type into a terminal, which runs outside the jail. Use `-w` only for a build that you trust.
+- One game runs at a time, because each jail has its own Wine server.
 - `svz GAME` starts the game fullscreen through gamescope, at the size of the primary monitor. Without gamescope, Wine treats several monitors as one screen and the game covers them all.
 - `svz -w GAME` starts the game in a window, without gamescope.
 - Games 1 and 2 open a small start dialog first. Press `Play!`.

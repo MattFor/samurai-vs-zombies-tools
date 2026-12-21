@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Fake programs print the command line that a start would run: every start is in the jail, and only 2 and extra have a network.
+set -euo pipefail
+
+svz=$(cd "$(dirname "$0")/.." && pwd)/bin/svz
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fail() {
+    echo "FAIL: $*" >&2
+    exit 1
+}
+
+export SVZ_ROOT=$tmp/root
+mkdir -p "$tmp/bin" "$SVZ_ROOT/"{prefix,svz1,svz2,extra,rebalanced}
+touch "$SVZ_ROOT/prefix/system.reg" "$SVZ_ROOT/"{svz1,svz2,extra,rebalanced}/game.exe
+printf '#!/bin/sh\nprintf "%%s\\n" "$@"\n' >"$tmp/bin/firejail"
+cp "$tmp/bin/firejail" "$tmp/bin/gamescope"
+cp "$tmp/bin/firejail" "$tmp/bin/wine"
+printf '#!/bin/sh\necho "X connected primary 1920x1080+0+0"\n' >"$tmp/bin/xrandr"
+chmod +x "$tmp/bin/"*
+PATH=$tmp/bin:$PATH
+
+for g in 1 2 extra rebalanced; do
+    full=$("$svz" "$g")
+    window=$("$svz" -w "$g")
+    for args in "$full" "$window"; do
+        for opt in --private-tmp --nonewprivs --seccomp --caps.drop=all --dbus-user=none --rmenv=SSH_AUTH_SOCK "--private=$SVZ_ROOT/home"; do
+            grep -qxF -- "$opt" <<<"$args" || fail "$g starts without $opt"
+        done
+        case $g in
+            2 | extra) if grep -qx -- --net=none <<<"$args"; then fail "$g has no network"; fi ;;
+            *) grep -qx -- --net=none <<<"$args" || fail "$g has a network" ;;
+        esac
+    done
+    for x in "$HOME" "$SVZ_ROOT/home"; do
+        grep -qxF -- "--blacklist=$x/.Xauthority" <<<"$full" || fail "$g can use the desktop's X server"
+    done
+    while read -r x; do
+        grep -qxF -- "--blacklist=$x" <<<"$full" || fail "fullscreen leaves $x open to $g"
+    done < <(grep -oP ' \K/tmp/\.X11-unix/X\d+$' /proc/net/unix | sort -u)
+    [[ $(SVZ_NO_JAIL=1 "$svz" -w "$g" | xargs) == 'game.exe -screen-fullscreen 0' ]] || fail "SVZ_NO_JAIL does not start $g alone in a window"
+    [[ $(SVZ_NO_JAIL=1 "$svz" "$g" | xargs) == *' -f -- wine game.exe' ]] || fail "SVZ_NO_JAIL leaves options of the jail for $g"
+done
+exec 8>"$SVZ_ROOT/prefix.lock"
+flock 8
+if "$svz" 1 2>/dev/null; then fail 'started a second game on the prefix'; fi
+echo ok

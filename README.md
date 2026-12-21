@@ -10,7 +10,7 @@ Launcher and save sync for the community builds of Samurai vs Zombies Defense 1 
 ## Features
 
 - Play Samurai vs Zombies Defense 1 and 2 and two mods of 1 on Linux. `svz` runs the community Windows builds under Wine.
-- The games share one Wine prefix that has no `Z:` drive and no links into your home folder.
+- The builds are unsigned programs, so each game runs in firejail: none of your home folder, a `/tmp` of its own, and no network for game 1 and Rebalanced.
 - Take your progress to another computer or an Android phone. `svz sync` copies a save over ssh or adb.
 - `svz sync` keeps each save that it replaces, and it refuses while the game runs on that computer.
 - Add Glu coins, the premium currency, to a save on any of them. `svz coins` edits the save and keeps the old one.
@@ -22,7 +22,7 @@ Launcher and save sync for the community builds of Samurai vs Zombies Defense 1 
 ## Requirements
 
 - Linux with `bash` and the GNU tools
-- `wine`, and for fullscreen `gamescope` and `xrandr`
+- `wine`, `firejail` and `flock`, and for fullscreen `gamescope` and `xrandr`
 - Save sync: `ssh` for another computer, `adb` for a phone
 - `svz coins`: Python 3 and `openssl`; `svz iap`: Python 3
 - The game builds, from the projects that [docs/details.md](docs/details.md) links to

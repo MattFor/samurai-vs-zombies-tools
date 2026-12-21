@@ -9,7 +9,8 @@ if [[ -z ${SVZ_ROOT:-} && -r $conf ]]; then
         if [[ $k == SVZ_ROOT ]]; then SVZ_ROOT=${v/#\~\//$HOME/}; fi
     done <"$conf"
 fi
-ROOT=${SVZ_ROOT:-$HOME/games/samurai-vs-zombies}
+# the jail and the G: drive need the real path; -m: a root that does not exist yet is no error
+ROOT=$(readlink -m "${SVZ_ROOT:-$HOME/games/samurai-vs-zombies}")
 GAMES=(1 2 extra rebalanced)
 declare -A NAME=(
     [1]='Samurai vs Zombies Defense'
@@ -27,7 +28,8 @@ svz SUB ARGS      run svz-SUB when that command is on PATH (svz sync, svz coins,
 svz -h
 
 Each game is a folder in ~/games/samurai-vs-zombies (or SVZ_ROOT): svz1, svz2, extra, rebalanced.
-All share the Wine prefix there.
+All share the Wine prefix there and run in firejail without your home folder; 1 and rebalanced also without network.
+SVZ_NO_JAIL=1 starts a game without firejail: it can then read all your files.
 Saves: prefix/drive_c/users/$USER/AppData/LocalLow; Rebalanced: its own SaveData folder.
 EOF
 }
@@ -43,13 +45,24 @@ list() {
     done
 }
 
-# Wine is no sandbox, but a mod has no reason to see the home folder: no Z: drive, no links into $HOME.
+# Wine is no sandbox: \\?\unix reaches every file even with no Z: drive. So the games run in firejail with a private /tmp,
+# none of the real home folder, and of the session's sockets (ssh-agent, keyring) only sound.
+JAIL=(firejail --quiet --noprofile --private-tmp --caps.drop=all --nonewprivs --seccomp
+    --dbus-user=none --dbus-system=none --rmenv=SSH_AUTH_SOCK
+    --whitelist="\${RUNUSER}/pulse" --whitelist="\${RUNUSER}/pipewire-0")
+if [[ $ROOT/ == "$(readlink -m "$HOME")"/* ]]; then
+    # --private would hide a root that is inside the home folder: show an empty home with only the root
+    JAIL+=(--whitelist="$ROOT")
+else
+    JAIL+=(--private="$ROOT/home")
+fi
+
+# No Z: drive and no links into the real home.
 init_prefix() {
-    wineboot -i >/dev/null 2>&1
-    wineserver -w
+    "${JAIL[@]}" sh -c 'wineboot -i >/dev/null 2>&1; wineserver -w'
     rm -f "$WINEPREFIX/dosdevices/z:" "$WINEPREFIX/dosdevices/g::"
     find "$WINEPREFIX/drive_c/users" -type l | while IFS= read -r l; do rm "$l" && mkdir "$l"; done
-    ln -sfn "$(readlink -f "$ROOT")" "$WINEPREFIX/dosdevices/g:"
+    ln -sfn "$ROOT" "$WINEPREFIX/dosdevices/g:"
     # a prefix update after a Wine upgrade would put the links back
     echo disable >"$WINEPREFIX/.update-timestamp"
 }
@@ -89,16 +102,33 @@ export WINEPREFIX=$ROOT/prefix WINEDEBUG=-all
 # Unity brings its own Mono: skip Wine's Mono and Gecko installers and its menu entries
 export WINEDLLOVERRIDES='winemenubuilder.exe=d;mscoree=d;mshtml=d'
 [[ $(locale charmap 2>/dev/null) == UTF-8 ]] || export LC_ALL=C.UTF-8
+[[ ${JAIL[-1]} != --private=* ]] || mkdir -p "$ROOT/home"
+# each jail has its own /tmp and so its own wineserver: one game at a time keeps the prefix whole
+exec 9>"$ROOT/prefix.lock"
+if ! flock -n 9; then
+    echo 'svz: a game is already running' >&2
+    exit 1
+fi
+# 2 and extra have online play
+[[ $g == 2 || $g == extra ]] || JAIL+=(--net=none)
+[[ -z ${SVZ_NO_JAIL:-} ]] || JAIL=()
 [[ -e $WINEPREFIX/system.reg ]] || init_prefix
 cd "$(dirname "$exe")"
 exe=${exe##*/}
 
 if ((window)); then
-    exec wine "$exe" -screen-fullscreen 0
+    exec "${JAIL[@]}" wine "$exe" -screen-fullscreen 0
 fi
 # primary output, else the first connected one with a mode
 read -r W H < <(xrandr --current | awk '/ connected primary [0-9]/ { p = $4 } / connected [0-9]/ && !f { f = $3 } END { split(p ? p : f, a, "[x+]"); print a[1], a[2] }')
+# A client of the desktop's X server can type into a terminal, which is a way out. Hide each X server that runs now:
+# gamescope starts its own later, and it can take the number and the socket file of a dead one.
+# The socket also has an abstract name that --blacklist does not cover, so the cookie and firejail's copy of it go too.
+if ((${#JAIL[@]})); then
+    while read -r x; do JAIL+=(--blacklist="$x"); done < <(awk '$NF ~ "^/tmp/.X11-unix/X" && !seen[$NF]++ { print $NF }' /proc/net/unix)
+    JAIL+=(--blacklist="$HOME/.Xauthority" --blacklist="$ROOT/home/.Xauthority" --rmenv=XAUTHORITY)
+fi
 # gamescope's WSI layer crashes it on NVIDIA (syncobj import fails)
 export ENABLE_GAMESCOPE_WSI=0
 # Wine treats several monitors as one screen, so fullscreen spans them all: gamescope gives the game one.
-exec gamescope -W "${W:-1920}" -H "${H:-1080}" -f -- wine "$exe"
+exec gamescope -W "${W:-1920}" -H "${H:-1080}" -f -- "${JAIL[@]}" wine "$exe"
