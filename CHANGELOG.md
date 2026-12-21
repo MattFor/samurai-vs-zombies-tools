@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `svz ui` fixes the menus and the corner buttons of the PC builds of games 1 and 2, and adds the mouse wheel to game 1. `--undo` puts the original files back.
+- `svz mp-patch` fixes the touch freeze in the multiplayer of the ARM64 Android build of game 2.
+- `SVZ_NO_JAIL=1` starts a game without the jail.
+
+### Changed
+
+- Each game runs in firejail, without your home folder, ssh-agent and keyring. Game 1 and Rebalanced also run without network. `svz` now needs `firejail` and `flock`.
+- One game runs at a time.
+- A new signing key is readable by your user alone.
+
+### Fixed
+
+- `svz sync GAME to phone` said that the save was replaced when the write to the phone had failed.
+
 ## [1.0.0] - 21:47 CET 19-12-2026
 
 ### Added
