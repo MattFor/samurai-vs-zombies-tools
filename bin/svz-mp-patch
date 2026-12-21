@@ -135,6 +135,7 @@ def ensure_keystore(keystore: Path) -> None:
 		],
 		check=True,
 		capture_output=True,
+		umask=0o077,
 	)
 
 
