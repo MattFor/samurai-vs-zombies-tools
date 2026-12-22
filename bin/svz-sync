@@ -32,8 +32,9 @@ declare -A FILES=(
     [extra]='save.data prevsave.data'
     [rebalanced]='save.data prevsave.data save.data.backup1'
 )
-# folder under Android/data; there is no phone build of plain 1
+# folder under Android/data
 declare -A PHONE=(
+    [1]=port.svz1/files
     [2]=com.decomprecomp.svz2/files
     [extra]=com.KingWorld.SamuraiVsZombiesExtra/files
     [rebalanced]=com.esat586.svz1rebalanced/files/SaveData
@@ -58,7 +59,7 @@ Settings come from the environment, then from KEY=VALUE lines in ~/.config/svz/c
 
 The phone needs USB or wireless debugging, and one start of each game before its first sync.
 When this computer's adb does not see the phone, a peer's adb is used.
-The phone has builds of 2, extra and rebalanced.
+For 1 the phone needs an ARM64 build with the package name port.svz1. There is no public one.
 EOF
 }
 

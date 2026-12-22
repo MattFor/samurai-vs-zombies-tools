@@ -23,13 +23,14 @@ Set `SVZ_ROOT` to use a different game folder. The Extra Edition is closed sourc
 - The prefix has no `Z:` drive and no links into the home folder. Drive `G:` is the game folder.
 - Wine is not a sandbox, so each game runs in firejail. The game does not see your home folder, the `/tmp` of other programs, your ssh-agent or your keyring. It can still read files outside your home folder that your user can read.
 - `SVZ_NO_JAIL=1 svz GAME` starts a game without firejail, for a game that does not run in it. The game can then read all your files.
-- Game 1 and Rebalanced have no network. Game 2 and the Extra Edition keep it for online play, so they can also reach your local network.
+- Game 1 and Rebalanced have no network. The Extra Edition keeps it for online play. Game 2 keeps it too, but its multiplayer servers no longer exist. Both can also reach your local network.
+- Before each start of game 1, 2 or the Extra Edition, `svz` runs [`svz net`](#dead-servers-svz-net). If that fails, the game starts without network, and `SVZ_NO_JAIL=1` does not start it.
 - In fullscreen the game sees only the X server of gamescope. With `-w` it sees your desktop's X server: it can read the screen and type into a terminal, which runs outside the jail. Use `-w` only for a build that you trust.
 - One game runs at a time, because each jail has its own Wine server.
 - `svz GAME` starts the game fullscreen through gamescope, at the size of the primary monitor. Without gamescope, Wine treats several monitors as one screen and the game covers them all.
 - `svz -w GAME` starts the game in a window, without gamescope.
 - Games 1 and 2 open a small start dialog first. Press `Play!`.
-- `svz NAME ARGS` runs the command `svz-NAME` when it is on `PATH`. `svz sync`, `svz coins` and `svz iap` work this way.
+- `svz NAME ARGS` runs the command `svz-NAME` when it is on `PATH`. `svz sync`, `svz coins`, `svz iap` and `svz net` work this way.
 
 ## Saves
 
@@ -37,12 +38,12 @@ The first three computer folders are in `prefix/drive_c/users/$USER/AppData/Loca
 
 | Game         | Computer                                 | Phone                                       | Files                                             |
 |--------------|------------------------------------------|---------------------------------------------|---------------------------------------------------|
-| `1`          | `Zweronz/Samurai Vs Zombies`             | no build for 64-bit phones                  | `save.data`, `prevsave.data`                      |
+| `1`          | `Zweronz/Samurai Vs Zombies`             | `port.svz1/files`                           | `save.data`, `prevsave.data`                      |
 | `2`          | `Decomp And Recomp/SvZ Defense 2`        | `com.decomprecomp.svz2/files`               | `local`, `local.bak`                              |
 | `extra`      | `KingWorld/Samurai-Vs-Zombies-Extra`     | `com.KingWorld.SamuraiVsZombiesExtra/files` | `save.data`, `prevsave.data`                      |
 | `rebalanced` | `rebalanced/SaveData` in the game folder | `com.esat586.svz1rebalanced/files/SaveData` | `save.data`, `prevsave.data`, `save.data.backup1` |
 
-The official Android packages are 32-bit. A phone that runs only 64-bit apps needs an arm64 build: for game 2, the one from [PhilippM7/Samurai-Vs-Zombies-2](https://github.com/PhilippM7/Samurai-Vs-Zombies-2); for the mods, the packages from their projects.
+The official Android packages are 32-bit. A phone that runs only 64-bit apps needs an arm64 build: for game 2, the one from [PhilippM7/Samurai-Vs-Zombies-2](https://github.com/PhilippM7/Samurai-Vs-Zombies-2); for the mods, the packages from their projects. Game 1 has no public arm64 build: `svz sync` expects your own one under the package name `port.svz1`.
 
 ## Save sync
 
@@ -166,6 +167,38 @@ svz ui 2 --undo         # restore original UI bytes
 ```
 
 `svz ui` composes cleanly with `svz iap` in either order (zero overlapping bytes, checked by SHA-256).
+
+## Dead servers (`svz net`)
+
+```sh
+svz net                 # show which installed games are clean
+svz net GAME            # clean a game: 1, 2 or extra (svz does this before each start)
+svz net GAME --undo     # put the original files back
+```
+
+`--undo` does not last: the next `svz GAME` cleans the files again, and no setting stops that. It is there to give you the original files, for example to compare or to copy them.
+
+The publisher closed the servers of these games, but the builds still ask them. The answers are gone for good, so `svz net` ends the calls.
+
+| Game         | What it asked                                                                                       | What changes                                                                |
+|--------------|-----------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------|
+| `1`          | The newest version, in the main menu and after a pause.                                             | Both checks end at once. The old names become names in `.invalid`.          |
+| `2`          | New game data, at the start and in the store. It also sent the log of its last run to a log server. | Both calls end at once. The old names, also of multiplayer, get `.invalid`. |
+| `extra`      | The newest version of the original game, as in game 1.                                              | Both checks end at once. Its own online servers stay as they are.           |
+| `rebalanced` | Nothing.                                                                                            | Nothing.                                                                    |
+
+No host in `.invalid` can ever exist. `svz net` works with `svz iap` and `svz ui` in any order, and it checks the SHA-256 of each file as they do. A build with another checksum, such as a new release of the Extra Edition, stays as it is and starts without network until `svz net` knows it.
+
+Only addresses that the game calls or opens change. The texts that it shows, such as the terms on the About page, stay as they are: they are in data files that `svz net` does not touch.
+
+These calls stay: Unity's statistics in all builds, public time servers in game 2, and the pages that a button of game 2 or the Extra Edition opens in the browser.
+
+### What is tested
+
+- The host names that Wine looks up, before and after, from the start to a level (games 1 and 2) or to the main menu (Extra). Before, each game asked a dead server. After, none did. The log server of game 2 did not show up in the test: that call was found in the code.
+- Game 2 with the change: a level, the store, and multiplayer, which shows "Login failed" and goes back.
+- The Extra Edition was tested without network, so its online play was not tested with the changed file.
+- All eight combinations of `svz net`, `svz iap` and `svz ui`, in every order, and each `--undo`.
 
 ## Android multiplayer touch-freeze patch (`svz mp-patch`)
 

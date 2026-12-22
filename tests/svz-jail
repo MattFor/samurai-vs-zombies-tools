@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Fake programs print the command line that a start would run: every start is in the jail, and only 2 and extra have a network.
+# Fake programs print the command line that a start would run: every start is in the jail, and only 2 and extra have a
+# network, when svz-net says that they are clean.
 set -euo pipefail
 
-svz=$(cd "$(dirname "$0")/.." && pwd)/bin/svz
 tmp=$(mktemp -d)
+svz=$tmp/bin/svz
 trap 'rm -rf "$tmp"' EXIT
 fail() {
     echo "FAIL: $*" >&2
@@ -12,11 +13,14 @@ fail() {
 
 export SVZ_ROOT=$tmp/root
 mkdir -p "$tmp/bin" "$SVZ_ROOT/"{prefix,svz1,svz2,extra,rebalanced}
+cp "$(dirname "$0")/../bin/svz" "$svz"
 touch "$SVZ_ROOT/prefix/system.reg" "$SVZ_ROOT/"{svz1,svz2,extra,rebalanced}/game.exe
 printf '#!/bin/sh\nprintf "%%s\\n" "$@"\n' >"$tmp/bin/firejail"
 cp "$tmp/bin/firejail" "$tmp/bin/gamescope"
 cp "$tmp/bin/firejail" "$tmp/bin/wine"
 printf '#!/bin/sh\necho "X connected primary 1920x1080+0+0"\n' >"$tmp/bin/xrandr"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$1" >>"%s"\n[ ! -e "%s" ]\n' "$tmp/asked" "$tmp/unclean" >"$tmp/bin/svz-net"
 chmod +x "$tmp/bin/"*
 PATH=$tmp/bin:$PATH
 
@@ -41,6 +45,18 @@ for g in 1 2 extra rebalanced; do
     [[ $(SVZ_NO_JAIL=1 "$svz" -w "$g" | xargs) == 'game.exe -screen-fullscreen 0' ]] || fail "SVZ_NO_JAIL does not start $g alone in a window"
     [[ $(SVZ_NO_JAIL=1 "$svz" "$g" | xargs) == *' -f -- wine game.exe' ]] || fail "SVZ_NO_JAIL leaves options of the jail for $g"
 done
+[[ $(sort -u "$tmp/asked" | xargs) == '1 2 extra' ]] || fail 'a start does not run svz net'
+touch "$tmp/unclean"
+for g in 1 2 extra; do
+    for w in '' -w; do
+        # shellcheck disable=SC2086
+        grep -qx -- --net=none <<<"$("$svz" $w "$g" 2>/dev/null)" || fail "$g has a network and asks dead servers"
+    done
+    if SVZ_NO_JAIL=1 "$svz" -w "$g" >/dev/null 2>&1; then fail "$g starts without the jail and asks dead servers"; fi
+done
+SVZ_NO_JAIL=1 "$svz" -w rebalanced >/dev/null || fail 'rebalanced needs svz net'
+rm "$tmp/bin/svz-net" "$tmp/unclean"
+grep -qx -- --net=none <<<"$("$svz" -w 2 2>/dev/null)" || fail '2 has a network without svz-net'
 exec 8>"$SVZ_ROOT/prefix.lock"
 flock 8
 if "$svz" 1 2>/dev/null; then fail 'started a second game on the prefix'; fi

@@ -1,4 +1,4 @@
-extend-include = ["bin/svz-coins", "bin/svz-iap", "bin/svz-ui", "bin/svz-mp-patch"]
+extend-include = ["bin/svz-coins", "bin/svz-iap", "bin/svz-ui", "bin/svz-net", "bin/svz-mp-patch"]
 
 line-length = 120
 target-version = "py311"

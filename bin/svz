@@ -24,11 +24,12 @@ usage() {
     cat <<'EOF'
 svz               list the installed games
 svz [-w] GAME     start one: 1, 2, extra, rebalanced (-w: in a window, without gamescope)
-svz SUB ARGS      run svz-SUB when that command is on PATH (svz sync, svz coins, svz iap, svz ui, svz mp-patch)
+svz SUB ARGS      run svz-SUB when that command is on PATH (svz sync, svz coins, svz iap, svz ui, svz net, svz mp-patch)
 svz -h
 
 Each game is a folder in ~/games/samurai-vs-zombies (or SVZ_ROOT): svz1, svz2, extra, rebalanced.
 All share the Wine prefix there and run in firejail without your home folder; 1 and rebalanced also without network.
+Each start runs svz net: a build that still asks dead servers of the publisher is changed, or it gets no network.
 SVZ_NO_JAIL=1 starts a game without firejail: it can then read all your files.
 Saves: prefix/drive_c/users/$USER/AppData/LocalLow; Rebalanced: its own SaveData folder.
 EOF
@@ -109,8 +110,18 @@ if ! flock -n 9; then
     echo 'svz: a game is already running' >&2
     exit 1
 fi
+# rebalanced asks no dead server
+clean=1
+[[ $g == rebalanced ]] || "$(dirname "$(readlink -f "$0")")/svz-net" "$g" >/dev/null || clean=0
+if ! ((clean)); then
+    if [[ -n ${SVZ_NO_JAIL:-} ]]; then
+        echo 'svz: this build may ask dead servers, and only the jail can keep it offline: start it without SVZ_NO_JAIL' >&2
+        exit 1
+    fi
+    echo 'svz: this build may ask dead servers: it starts without network' >&2
+fi
 # 2 and extra have online play
-[[ $g == 2 || $g == extra ]] || JAIL+=(--net=none)
+[[ $g == 2 || $g == extra ]] && ((clean)) || JAIL+=(--net=none)
 [[ -z ${SVZ_NO_JAIL:-} ]] || JAIL=()
 [[ -e $WINEPREFIX/system.reg ]] || init_prefix
 cd "$(dirname "$exe")"

@@ -44,6 +44,7 @@ jobs:
           cp bin/svz-coins .pycheck/svz_coins.py
           cp bin/svz-iap .pycheck/svz_iap.py
           cp bin/svz-ui .pycheck/svz_ui.py
+          cp bin/svz-net .pycheck/svz_net.py
           cp bin/svz-mp-patch .pycheck/svz_mp_patch.py
           basedpyright --warnings .pycheck
 
@@ -60,6 +61,7 @@ jobs:
           bin/svz-coins -h >/dev/null
           bin/svz-iap -h >/dev/null
           bin/svz-ui -h >/dev/null
+          bin/svz-net -h >/dev/null
           bin/svz-mp-patch -h >/dev/null
           python -m unittest discover -s tests -v
           tmp=$(mktemp -d)

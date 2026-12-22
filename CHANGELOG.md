@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `svz ui` fixes the menus and the corner buttons of the PC builds of games 1 and 2, and adds the mouse wheel to game 1. `--undo` puts the original files back.
+- `svz net` stops games 1, 2 and the Extra Edition from asking servers that their publisher gave up. `svz` runs it before each start, and a build that it does not know starts without network. `--undo` puts the original files back.
+- `svz sync` knows an ARM64 build of game 1 (`port.svz1`) on the phone.
 - `svz mp-patch` fixes the touch freeze in the multiplayer of the ARM64 Android build of game 2.
 - `SVZ_NO_JAIL=1` starts a game without the jail.
 - `install` writes menu entries for the Extra and Rebalanced mods when their folder is there.

@@ -11,6 +11,7 @@ Launcher and save sync for the community builds of Samurai vs Zombies Defense 1 
 
 - Play Samurai vs Zombies Defense 1 and 2 and two mods of 1 on Linux. `svz` runs the community Windows builds under Wine.
 - The builds are unsigned programs, so each game runs in firejail: none of your home folder, a `/tmp` of its own, and no network for game 1 and Rebalanced.
+- The old builds still ask servers that their publisher gave up. `svz` cuts these calls before each start, or it starts the game without network.
 - Take your progress to another computer or an Android phone. `svz sync` copies a save over ssh or adb.
 - `svz sync` keeps each save that it replaces, and it refuses while the game runs on that computer.
 - Add Glu coins, the premium currency, to a save on any of them. `svz coins` edits the save and keeps the old one.
@@ -24,7 +25,7 @@ Launcher and save sync for the community builds of Samurai vs Zombies Defense 1 
 - Linux with `bash` and the GNU tools
 - `wine`, `firejail` and `flock`, and for fullscreen `gamescope` and `xrandr`
 - Save sync: `ssh` for another computer, `adb` for a phone
-- `svz coins`: Python 3 and `openssl`; `svz iap`: Python 3
+- Python 3, and for `svz coins` also `openssl`
 - The game builds, from the projects that [docs/details.md](docs/details.md) links to
 
 ## Install
@@ -35,7 +36,7 @@ cd samurai-vs-zombies-tools
 ./install
 ```
 
-`./install` links `svz`, `svz-sync`, `svz-coins`, `svz-iap`, `svz-ui` and `svz-mp-patch` into `~/.local/bin` and writes menu entries for games 1 and 2. Run it again after you add a mod: Extra and Rebalanced then get an entry too. Keep the clone: the links point into it. Then put the games in place as the guide says.
+`./install` links `svz`, `svz-sync`, `svz-coins`, `svz-iap`, `svz-ui`, `svz-net` and `svz-mp-patch` into `~/.local/bin` and writes menu entries for games 1 and 2. Run it again after you add a mod: Extra and Rebalanced then get an entry too. Keep the clone: the links point into it. Then put the games in place as the guide says.
 
 ## Usage
 
@@ -53,7 +54,7 @@ svz ui 1                 # fix snapping menus and corner buttons on desktop
 svz mp-patch SvZ2-arm64.apk SvZ2-arm64-fixed.apk   # fix Android multiplayer touch freeze
 ```
 
-[docs/details.md](docs/details.md) has the game folders, the save locations, the sync settings, the save formats, the free store and what is tested.
+[docs/details.md](docs/details.md) has the game folders, the save locations, the sync settings, the save formats, the free store, the dead servers and what is tested.
 
 ## Removal
 

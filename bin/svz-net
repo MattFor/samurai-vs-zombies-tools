@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""svz-net: stop the PC builds from asking servers that their publisher gave up (svz net).
+
+svz net                  show which installed games are clean
+svz net GAME             clean GAME: 1, 2, extra (svz runs this before each start)
+svz net GAME --undo      put the original game files back; the next start with svz cleans them again
+
+Nobody answers these addresses any more. Game 1 and Extra ask for their newest version. Game 2 asks for new game data
+and sends the log of its last run. The change ends these calls at once and points the old names to .invalid, which
+never exists. Online play of the Extra Edition uses other servers and stays as it is. Rebalanced has no such call.
+Each change is a fixed set of bytes in a known build: a file with another checksum is left alone.
+"""
+
+import argparse
+import hashlib
+import importlib.machinery
+import importlib.util
+import sys
+from pathlib import Path
+
+# find, change, write and Refused
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("svz_iap", str(Path(__file__).resolve().parent / "svz-iap"))
+spec = importlib.util.spec_from_loader("svz_iap", loader)
+assert spec
+iap = importlib.util.module_from_spec(spec)
+loader.exec_module(iap)
+
+# In every .NET file below, at the same length. The hosts of game 2's dead multiplayer are among them.
+# ".invalid" is part of the other new names, so it stays last: --undo goes through this list too.
+HOSTS = (
+	("amazonaws.com", "aws-x.invalid"),
+	("cloudfront.net", "cdn-xx.invalid"),
+	("api.gamespy.net", "api.old.invalid"),
+	("gamespy.com", "gam.invalid"),
+	(".glu.com", ".invalid"),
+)
+# per game: (file under the *_Data folder, ((sha256 before, sha256 after), ...), ((offset, old hex, new hex), ...))
+# .NET: a shorter code size in the method header, then "return" or "return false". Extra: xor eax, eax; ret.
+PATCHES = {
+	"1": (
+		"Managed/Assembly-CSharp.dll",
+		(
+			(
+				"a7c567cbcd047ad6f6e62d52871ea3968873ea6cc1b07ebdc23b1b8f42d494c1",
+				"4a2a5e093e68fedf91b136aa301b10436842f4f19b18b0b3ab1100d087dd1ee9",
+			),
+			(
+				"cdea24de65f94f8b09215a1fe6f4c3f36f89535564a0e7ec7dd1bf1913ac23d3",
+				"56eb5cc36db1e5f1e6cebf6bc38f2deb910368797ca197ddc446e42821f45c57",
+			),
+			(
+				"cb87c000f2ec51452f6605039544299c76b6165848158c6c57503f0e28b8e527",
+				"c678f3e67c76fbfdd47d5a951cb64c51ac9773a8de2fa49cec8f7f3cc33c37a7",
+			),
+			(
+				"7b2ea638237b42039523f478a93bd485cb17a6c803c9672f3c51a98ab6b363da",
+				"30dfadbdcdbab611ffa92192651a624d012b720df31855929fb8fead140c873b",
+			),
+		),
+		(
+			(0x3670, "d8010000", "02000000"),  # ApplicationUtilities.CheckVersion
+			(0x3678, "027b", "162a"),
+			(0x22B60, "4f020000", "02000000"),  # MainMenuImpl.CheckVersion
+			(0x22B68, "027b", "162a"),
+		),
+	),
+	"2": (
+		"Managed/Assembly-CSharp.dll",
+		(
+			(
+				"eec6aee6f0a444bc97c5ae7fbb909f70ae28d6ffb55a664b6bcaf1bf8d7ec37c",
+				"d5b1d5871380ad5f4fc97180a0a6df53ebe5d9fd3db48a55531a6ee76d779b01",
+			),
+			(
+				"4577ab89969ececf4bc239963db8d85408f9fecf37c8aa4996d365139e3e375b",
+				"0b918c73acddf1b1e05e88dfaec39d3bd6fe43b986f03418229bfff532be5f82",
+			),
+			(
+				"cb793016f190ab2ecda3b23c090c1df07f26cf4f6a8c58ab88d5f835f2ae05cb",
+				"6e894329a88e24ea895487cb0418cde2becc8d4b85fe32c7525e3e5055768699",
+			),
+			(
+				"31f13a6a333cf6ccaacbb3926d4413a7d7395f90de6badca52bd5179723e4df3",
+				"f0a77e77c94c69a51494d1642018a46e12b4dd675690a947560234a11595b5d7",
+			),
+		),
+		(
+			(0x92758, "5a000000", "01000000"),  # OutputLogFile.SetLogPath
+			(0x92760, "03", "2a"),
+			(0xB2C70, "1b300600c1090000", "1330060002000000"),  # UpdateSystem.BeginUpdate
+			(0xB2C7C, "027b", "162a"),
+		),
+	),
+	"extra": (
+		"../GameAssembly.dll",
+		(
+			(
+				"85b02649642799acccba415951f8540c76a193d83572a42969b29a4c81a8d1e7",
+				"01fd9bb2536ef2b20ce959bf59e8fbebda55568c249544acc3f96f5ddbe51994",
+			),
+		),
+		(
+			(0x540FC0, "405348", "31c0c3"),  # ApplicationUtilities.CheckVersion
+			(0x5DB410, "405348", "31c0c3"),  # MainMenuImpl.CheckVersion
+		),
+	),
+}
+
+
+def change(data, edits, undo):
+	for old, new in HOSTS:
+		a, b = old.encode("utf-16le"), new.encode("utf-16le")
+		data = data.replace(b, a) if undo else data.replace(a, b)
+	return iap.change(data, edits, undo)
+
+
+def switch(game, undo):
+	rel, pairs, edits = PATCHES[game]
+	path = iap.find(game, rel)
+	data = path.read_bytes()
+	have = hashlib.sha256(data).hexdigest()
+	goal = {b: a for a, b in pairs} if undo else dict(pairs)
+	word = "original" if undo else "clean"
+	if have in goal.values():
+		return print(f"{game}: {word} (already)")
+	if have not in goal:
+		raise iap.Refused(f"{path}: not the build this patch knows (sha256 {have})")
+	out = change(data, edits, undo)
+	if hashlib.sha256(out).hexdigest() != goal[have]:
+		raise iap.Refused(f"{path}: the result does not match its checksum")
+	iap.write(path, out)
+	print(f"{game}: {word}{' until the next start with svz, which cleans it again' if undo else ''}")
+
+
+def show():
+	for game, (rel, pairs, _) in PATCHES.items():
+		try:
+			have = hashlib.sha256(iap.find(game, rel).read_bytes()).hexdigest()
+		except iap.Refused:
+			continue  # not installed
+		states = {**{a: "original" for a, _ in pairs}, **{b: "clean" for _, b in pairs}}
+		print(f"{game:<11} {states.get(have, 'unknown build')}")
+
+
+def main(argv=None):
+	p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+	p.add_argument("game", nargs="?", metavar="GAME")
+	p.add_argument("--undo", action="store_true", help="put the original files back, until the next start")
+	a = p.parse_args(argv)
+	if a.game is None:
+		return show()
+	if a.game not in PATCHES:
+		p.error(f'no game "{a.game}" ({", ".join(PATCHES)})')
+	try:
+		switch(a.game, a.undo)
+	except (OSError, iap.Refused) as e:
+		sys.exit(f"svz-net: {e}; nothing changed")
+
+
+if __name__ == "__main__":
+	main()
